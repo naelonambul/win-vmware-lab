@@ -160,6 +160,25 @@ Windows 호스트 설정은 `windows/setup.cmd` (내부적으로 `setup.ps1` 실
 5. **게스트 IP 확인**:
    - 고정 IP VM은 선언된 IP를 사용하며, DHCP VM은 `vmrest` 게스트 IP 조회(VMware Tools) 또는 MAC 기반 LAN ARP 테이블 매칭으로 확인한다.
 
+### 5.1 멀티 호스트 분산 클러스터 및 사전 조사 기반 운영 절차
+여러 Windows 노트북/PC가 동일 물리 LAN(Bridged `VMnet0`) 위에서 하나의 분산 시스템(MariaDB 클러스터, Hadoop, Spark, 로드밸런서 등)을 구성할 때 다음 규칙을 따른다.
+
+1. **사전 조사 우선 (No Assumed Order)**:
+   - 어떤 분산 시스템이든 VM을 기동하거나 서비스를 구성하기 전에, **실제 설치할 버전의 공식 문서와 커뮤니티(운영 사례/주의사항)를 먼저 조사**해 아래 항목을 문서로 확정한다:
+     - **설정 선행 vs 기동 선행**: 패키지 설치 시 자동 기동을 막고 설정을 먼저 마친 뒤 기동해야 하는지, 기동 후 설정해야 하는지
+     - **역할별 기동·초기화 순서**: 마스터 선행인지, 슬레이브/워커/저널·쿼럼 노드 선행인지, 동시 기동이 필요한지
+     - **전체 종료 순서 및 재기동 순서**
+     - **준비 상태(Readiness) 확인 쿼리/포트**
+   - 조사와 절차 기록 없이 임의 순서로 구성·기동하지 않으며, 비가역 초기화(`hdfs namenode -format`, 클러스터 최초 bootstrap 등)에는 중복 실행 방지 가드를 둔다.
+2. **호스트별 독립 상태 + 공통 Bridged LAN 토폴로지**:
+   - 각 노트북은 독립된 체크아웃, `lab.json`, `vms.tfvars.json`, Terraform state를 유지한다(1 호스트 = 1 상태).
+   - 클러스터 노드는 Bridged LAN 고정 IP(`ip`, `gateway`, `dns`)를 할당해 호스트 간 IP 충돌 없이 직접 통신한다.
+3. **역할별 선택 기동·종료 지원**:
+   - 새 VM은 `lab up`으로 OFF 상태로 생성·부트스트랩하고, 조사로 확정된 순서에 따라 `lab up <vm>...` / `lab down <vm>...`으로 역할별 선택 기동·종료를 수행한다(미선택 VM의 현재 전원은 유지).
+4. **크로스 호스트 피어 부팅·준비 확인 (`lab check --peer`)**:
+   - Bridged LAN에서 타 노트북의 선행 노드(마스터/슬레이브/쿼럼 등)가 부팅 및 서비스 포트(예: SSH `22`, MariaDB `3306`, Spark `7077`, HDFS `9000` 등)를 열었는지 확인한 뒤 다음 단계를 진행한다.
+   - `lab check --peer <host:port>... [--wait <sec>]`로 로컬 VM뿐 아니라 타 호스트 피어의 TCP/포트 준비 상태를 JSON envelope로 검증한다(Phase 3).
+
 ---
 
 ## 6. AI 에이전트 친화적 CLI 계약 (CLI Contract)
@@ -229,6 +248,8 @@ Windows 호스트 설정은 `windows/setup.cmd` (내부적으로 `setup.ps1` 실
 - **Phase 2 — Linux 게스트 전체 라이프사이클 & Ansible 연동**
   - Linux 클라우드 이미지 베이스 및 `lab-controller` 준비(`lab setup`).
   - `up`, `configure`, `down`, `destroy`, `cleanup`, `inventory`, `check` 및 `--dry-run`/락/안전 가드 구현.
-- **Phase 3 — 운영 고도화**
+- **Phase 3 — 멀티 호스트 분산 클러스터 & 운영 고도화**
+  - 크로스 호스트 피어 부팅·포트 준비 확인 (`lab check --peer <ip:port>... [--wait <sec>]`).
   - 선택적 추가 NIC(Host-Only/NAT/Custom VMnet) 지원 및 네트워크 불일치 가드 고도화.
-  - 멀티 VM 분산 시나리오 E2E 검증 및 문서 정리.
+  - 멀티 VM·고정 IP·안전 가드(`--allow-destroy`, `config_change_requires_off`, `network_vnet_mismatch`) 및 무로그인 재부팅 E2E 검증.
+  - `win-vmware-lab` 운영 에이전트 스킬(`SKILL.md` + 공식 문서/커뮤니티 사전 조사 기반 분산 시스템 운영 가이드) 작성.
