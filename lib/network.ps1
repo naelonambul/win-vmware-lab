@@ -64,9 +64,14 @@ function Get-LabNetworkEvidence {
                 }
                 $keyPath = $key.Name
                 if ($keyPath -match '(?i)\\VMnetBridge(?:\\|$)') { $bridgeConfiguration = $true }
-                if ($keyPath -match '(?i)\\VMnetBridge\\Parameters\\Adapters\\(\{[a-f0-9-]+\})$' -and
-                    @($key.GetValueNames() | Where-Object { $_ -eq 'VMnet0' }).Count -gt 0) {
-                    $explicitTargets.Add($Matches[1])
+                if ($keyPath -match '(?i)\\VMnetBridge\\Parameters\\Adapters\\(\{[a-f0-9-]+\})$') {
+                    $adapterGuid = $Matches[1]
+                    $vmnetValue = $values['VMnet']
+                    if (($null -ne $vmnetValue -and [int]$vmnetValue -eq 0) -or
+                        @($key.GetValueNames() | Where-Object { $_ -eq 'VMnet0' }).Count -gt 0) {
+                        $explicitTargets.Add($adapterGuid)
+                        $ids.Add('VMNET0')
+                    }
                 }
                 if ('VMNET0' -in $ids) {
                     foreach ($field in 'BridgeAdapter', 'BridgedTo') {
