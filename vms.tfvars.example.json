@@ -1,0 +1,21 @@
+{
+  "vms": {
+    "ubuntu-app": {
+      "image": "ubuntu-24.04",
+      "processors": 2,
+      "memory_mb": 4096,
+      "disk_gb": 30,
+      "groups": ["app"]
+    },
+    "debian-db": {
+      "image": "debian-13",
+      "processors": 4,
+      "memory_mb": 8192,
+      "disk_gb": 60,
+      "groups": ["db"],
+      "ip": "192.168.1.50/24",
+      "gateway": "192.168.1.1",
+      "dns": ["1.1.1.1"]
+    }
+  }
+}

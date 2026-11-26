@@ -1,0 +1,10 @@
+{
+  "vm_root": "%USERPROFILE%\\Documents\\Virtual Machines",
+  "private_dir": "%USERPROFILE%\\.config\\win-vmware-lab",
+  "secrets_file": "%USERPROFILE%\\.config\\win-vmware-lab\\secrets.env",
+  "vmrest_url": "http://127.0.0.1:8697/api",
+  "default_network": "VMnet0",
+  "default_gateway": null,
+  "default_dns": [],
+  "default_image": "ubuntu-24.04"
+}
