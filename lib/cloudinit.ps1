@@ -18,7 +18,8 @@ users:
       - $(ConvertTo-LabJson -Value $PublicKey)
 ssh_pwauth: false
 ssh_deletekeys: true
-ssh_genkeytypes: []
+ssh_genkeytypes:
+  - ed25519
 ssh_keys:
   ed25519_private: |
 $privateLines
@@ -62,5 +63,5 @@ bootcmd:
     Write-LabUtf8File (Join-Path $Directory 'user-data') ($userData + "`n")
     Write-LabUtf8File (Join-Path $Directory 'meta-data') "instance-id: $InstanceId`nlocal-hostname: $Name`n"
     Write-LabUtf8File (Join-Path $Directory 'network-config') $network
-    return $null
+    return
 }
