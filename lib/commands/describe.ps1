@@ -11,7 +11,7 @@ function Get-LabCommands {
         destroy = @{ description = 'Destroy the confirmed VM set and clean up registrations and directories.'; usage = 'lab destroy --confirm=<names> [--dry-run]'; implemented = $true; lock = $true; dry_run = $true }
         cleanup = @{ description = 'Retry unfinished VM deletion cleanup.'; usage = 'lab cleanup'; implemented = $true; lock = $true; dry_run = $false }
         inventory = @{ description = 'Report connection information and groups for running VMs.'; usage = 'lab inventory [--format json|ansible]'; implemented = $true; lock = $false; dry_run = $false }
-        check = @{ description = 'Check SSH and bootstrap readiness for running VMs.'; usage = 'lab check [<vm>...]'; implemented = $true; lock = $false; dry_run = $false }
+        check = @{ description = 'Check readiness of running local VMs and TCP ports on remote peers.'; usage = 'lab check [<vm>...] [--peer <host:port>...] [--wait <seconds>]'; implemented = $true; lock = $false; dry_run = $false }
     }
     $commands.account.options = @{ '--lock' = 'Restrict the ACL of the existing secrets file without prompting.' }
     $commands.setup.options = @{ '--image <id>' = 'Choose the base image.'; '--recreate' = 'Rebuild the selected base image and lab controller.' }
@@ -20,6 +20,10 @@ function Get-LabCommands {
     $commands.down.options = @{ '--all' = 'Select all managed VMs.'; '--hard' = 'Force power off.' }
     $commands.destroy.options = @{ '--confirm=<names>' = 'Comma-separated names matching the complete managed VM set.' }
     $commands.inventory.options = @{ '--format json|ansible' = 'Select the inventory format.' }
+    $commands.check.options = @{
+        '--peer <host:port>' = 'Check a TCP endpoint. Repeat the option or separate endpoints with commas. Enclose IPv6 addresses in brackets. With no VM names, check peers only.'
+        '--wait <sec>' = 'Retry unreachable peers every 2 seconds for up to this many seconds (0 to 3600, default 0 for a single attempt).'
+    }
     foreach ($name in $commands.Keys) {
         if (-not $commands[$name].ContainsKey('options')) { $commands[$name].options = @{} }
     }
@@ -64,7 +68,7 @@ function Invoke-LabDescribe {
         }
         error_codes = Get-LabErrorCodes
         error_guidance = [ordered]@{
-            guest_not_ready = 'Inspect guest SSH connectivity and cloud-init completion.'
+            guest_not_ready = 'Inspect guest SSH and cloud-init readiness or remote peer power, firewall, and service ports.'
             runtime_error = 'Inspect the error hint and use lab status to collect host evidence.'
             usage_error = 'Review the supported command arguments.'
             config_error = 'Correct the configuration or file paths.'
@@ -84,5 +88,4 @@ function Invoke-LabDescribe {
             'Preview destructive work, require explicit confirmation, and keep VMware network evidence read-only.'
         )
     }
-    return $null
 }

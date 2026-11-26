@@ -50,6 +50,8 @@ try {
         $null = Invoke-LabDescribe $envelope $commands
     } elseif ($command -eq 'network') {
         $null = Invoke-LabNetwork $envelope
+    } elseif ($command -eq 'check') {
+        $null = Invoke-LabCheck $envelope $repository $options
     } else {
         $config = Get-LabConfig $repository
         $config.repo_dir = $repository
@@ -69,7 +71,6 @@ try {
                 'destroy' { $null = Invoke-LabDestroy $envelope $config $options }
                 'cleanup' { $null = Invoke-LabCleanup $envelope $config }
                 'inventory' { $null = Invoke-LabInventory $envelope $config $options }
-                'check' { $null = Invoke-LabCheck $envelope $config $options }
                 'configure' { $null = Invoke-LabConfigure $envelope $config $options }
             }
         } finally {

@@ -1,11 +1,39 @@
+function ConvertTo-LabPeerTarget {
+    param([string]$Target)
+    $targetMatch = [regex]::Match($Target, '\A(?:\[(?<ipv6>[0-9a-fA-F:.]+(?:%[0-9]+)?)\]|(?<host>[a-zA-Z0-9.-]+)):(?<port>[0-9]+)\z')
+    $peerHost = $targetMatch.Groups['host'].Value
+    [Net.IPAddress]$address = $null
+    $port = 0
+    $validHost = $false
+    if ($targetMatch.Groups['ipv6'].Success) {
+        $peerHost = $targetMatch.Groups['ipv6'].Value
+        $validHost = [Net.IPAddress]::TryParse($peerHost, [ref]$address) -and
+            $address.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetworkV6
+    } elseif ($peerHost -match '\A[0-9.]+\z') {
+        $validHost = $peerHost -match '\A(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}\z' -and
+            [Net.IPAddress]::TryParse($peerHost, [ref]$address)
+    } else {
+        $dnsName = $peerHost.TrimEnd('.')
+        $label = '[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?'
+        $validHost = $dnsName.Length -le 253 -and $peerHost -match ('\A' + $label + '(?:\.' + $label + ')*\.?\z')
+    }
+    if (-not $validHost -or -not [int]::TryParse($targetMatch.Groups['port'].Value, [ref]$port) -or
+        $port -lt 1 -or $port -gt 65535) {
+        Throw-LabError usage_error "Invalid peer endpoint '$Target'." 'Use host:port or [IPv6]:port with a port from 1 to 65535.'
+    }
+    @{ target = $Target; host = $peerHost; port = $port }
+}
+
 function Read-LabArguments {
     param([string]$Command, [string[]]$Arguments)
     $options = @{
         names = @(); passthrough = @(); all = $false; dry_run = $false; allow_destroy = $false
         hard = $false; recreate = $false; lock = $false; image = $null; format = 'json'; confirm = $null; playbook = $null
+        peers = @(); wait_seconds = 0
     }
     $rules = @{
-        describe = @{}; network = @{}; status = @{}; cleanup = @{}; check = @{}
+        describe = @{}; network = @{}; status = @{}; cleanup = @{}
+        check = @{ '--peer' = 'peers'; '--wait' = 'wait_seconds' }
         account = @{ '--lock' = 'lock' }
         setup = @{ '--image' = 'image'; '--recreate' = 'recreate' }
         up = @{ '--all' = 'all'; '--allow-destroy' = 'allow_destroy'; '--dry-run' = 'dry_run' }
@@ -34,11 +62,11 @@ function Read-LabArguments {
         $parts = $argument -split '=', 2
         $flag = $parts[0]
         $field = $rules[$Command][$flag]
-        if (-not $field -or $seen.ContainsKey($flag)) {
+        if (-not $field -or ($field -ne 'peers' -and $seen.ContainsKey($flag))) {
             Throw-LabError usage_error "Unsupported or repeated option for lab $Command." 'Run lab describe --json for the supported arguments.'
         }
         $seen[$flag] = $true
-        if ($field -in 'image', 'format', 'confirm') {
+        if ($field -in 'image', 'format', 'confirm', 'peers', 'wait_seconds') {
             $value = $null
             if ($parts.Count -eq 2) { $value = $parts[1] }
             elseif ($index + 1 -lt $Arguments.Count -and $field -ne 'confirm') {
@@ -48,7 +76,21 @@ function Read-LabArguments {
             if (-not $value -or $value -like '-*') {
                 Throw-LabError usage_error "A value is required for $flag." 'Run lab describe --json for option syntax.'
             }
-            $options[$field] = $value
+            switch ($field) {
+                'peers' {
+                    foreach ($target in ($value -split ',')) {
+                        $options.peers += ConvertTo-LabPeerTarget ($target.Trim())
+                    }
+                }
+                'wait_seconds' {
+                    $seconds = 0
+                    if ($value -notmatch '\A[0-9]+\z' -or -not [int]::TryParse($value, [ref]$seconds) -or $seconds -gt 3600) {
+                        Throw-LabError usage_error 'Invalid --wait duration.' 'Use a whole number of seconds from 0 to 3600.'
+                    }
+                    $options.wait_seconds = $seconds
+                }
+                default { $options[$field] = $value }
+            }
         } else {
             if ($parts.Count -ne 1) { Throw-LabError usage_error "Unexpected value for $flag." 'Pass this option without a value.' }
             $options[$field] = $true
