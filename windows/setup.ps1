@@ -121,11 +121,17 @@ function Get-SetupStatus {
         $actionPath = @($task.Actions)[0].Execute
         if ($actionPath -and (Test-Path -LiteralPath $actionPath -PathType Leaf)) { $tools.vmrest = $actionPath }
     }
+    $sshdState = $null
+    $sshdStartupType = $null
+    if ($service) {
+        $sshdState = [string]$service.Status
+        $sshdStartupType = [string]$service.StartType
+    }
     $Envelope.data = [ordered]@{
         sshd = [ordered]@{
             installed = $null -ne $service
-            state = if ($service) { [string]$service.Status }
-            startup_type = if ($service) { [string]$service.StartType }
+            state = $sshdState
+            startup_type = $sshdStartupType
             firewall_rules = $firewalls
         }
         vmrest = [ordered]@{ task = $taskData; process_ids = $processes; loopback_8697_reachable = Test-SetupVmrestPort }
