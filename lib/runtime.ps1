@@ -64,6 +64,62 @@ function ConvertTo-LabNativeArgument {
 function Invoke-LabProcess {
     param([string]$Executable, [string[]]$Arguments, [string]$WorkingDirectory,
         [hashtable]$Environment, [int]$TimeoutSeconds = 900)
+    $exeName = [IO.Path]::GetFileName($Executable).ToLowerInvariant()
+    if ($exeName -in 'ssh.exe', 'scp.exe' -and ($null -eq $Environment -or $Environment.Count -eq 0)) {
+        $argStr = ($Arguments | ForEach-Object { ConvertTo-LabNativeArgument $_ }) -join ' '
+        $tag = [guid]::NewGuid().ToString('N')
+        $outFile = Join-Path ([IO.Path]::GetTempPath()) ("lab-out-$tag.tmp")
+        $errFile = Join-Path ([IO.Path]::GetTempPath()) ("lab-err-$tag.tmp")
+        $process = $null
+        try {
+            $spArgs = @{
+                FilePath = $Executable
+                ArgumentList = $argStr
+                NoNewWindow = $true
+                PassThru = $true
+                RedirectStandardOutput = $outFile
+                RedirectStandardError = $errFile
+            }
+            if ($WorkingDirectory) { $spArgs.WorkingDirectory = $WorkingDirectory }
+            $process = Start-Process @spArgs
+            $null = $process.Handle
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $nextReport = 30
+            $timedOut = $false
+            while (-not $process.WaitForExit(1000)) {
+                if ($clock.Elapsed.TotalSeconds -ge $TimeoutSeconds) {
+                    $timedOut = $true
+                    Write-LabLog ('{0} reached its time limit.' -f [IO.Path]::GetFileName($Executable))
+                    $kill = Join-Path $env:SystemRoot 'System32/taskkill.exe'
+                    if ([IO.File]::Exists($kill)) {
+                        $null = Invoke-LabProcess $kill @('/PID', [string]$process.Id, '/T', '/F') -TimeoutSeconds 10
+                    }
+                    if (-not $process.HasExited) { $process.Kill() }
+                    break
+                }
+                if ($clock.Elapsed.TotalSeconds -ge $nextReport) {
+                    Write-LabLog ('{0} is still running ({1}s).' -f [IO.Path]::GetFileName($Executable), $nextReport)
+                    $nextReport += 30
+                }
+            }
+            if ($timedOut) { return @{ exit_code = 124; stdout = ''; stderr = 'Process timed out.' } }
+            $process.WaitForExit()
+            $outText = ''
+            $errText = ''
+            if ([IO.File]::Exists($outFile)) { $outText = [IO.File]::ReadAllText($outFile, [Text.UTF8Encoding]::new($false)) }
+            if ([IO.File]::Exists($errFile)) { $errText = [IO.File]::ReadAllText($errFile, [Text.UTF8Encoding]::new($false)) }
+            return @{ exit_code = [int]$process.ExitCode; stdout = $outText; stderr = $errText }
+        } finally {
+            if ($null -ne $process) {
+                if (-not $process.HasExited) {
+                    try { $process.Kill() } catch {}
+                }
+                $process.Dispose()
+            }
+            [IO.File]::Delete($outFile)
+            [IO.File]::Delete($errFile)
+        }
+    }
     $info = [Diagnostics.ProcessStartInfo]::new()
     $info.FileName = $Executable
     $info.Arguments = ($Arguments | ForEach-Object { ConvertTo-LabNativeArgument $_ }) -join ' '
