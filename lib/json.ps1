@@ -75,11 +75,15 @@ function Throw-LabError {
 
 function Set-LabEnvelopeError {
     param($Envelope, [Exception]$Exception)
+    $original = $Exception
     while ($null -ne $Exception -and -not $Exception.Data.Contains('LabCode')) {
         $Exception = $Exception.InnerException
     }
     $Envelope.ok = $false
     if ($null -eq $Exception) {
+        if ($null -ne $original) {
+            Write-LabLog ('Unexpected ' + $original.GetType().FullName + ': ' + $original.Message)
+        }
         # Exceptions from external systems can contain credentials or raw input.
         $Envelope.error = [ordered]@{
             code = 'runtime_error'

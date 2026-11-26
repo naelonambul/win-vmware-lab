@@ -5,7 +5,7 @@ function Move-LabFileIntoPlace {
     } else {
         [IO.File]::Move($Source, $Destination)
     }
-    return $null
+    return
 }
 
 function Write-LabAtomicFile {
@@ -16,7 +16,7 @@ function Write-LabAtomicFile {
         if ($Private) { Set-LabSecretsAcl $temporary }
         Move-LabFileIntoPlace $temporary $Path
     } finally { [IO.File]::Delete($temporary) }
-    return $null
+    return
 }
 
 function Initialize-LabPrivateDirectory {
@@ -36,13 +36,13 @@ function Initialize-LabPrivateDirectory {
         $acl.AddAccessRule($rule)
     }
     $null = Set-Acl -LiteralPath $Path -AclObject $acl
-    return $null
+    return
 }
 
 function New-LabPrivateScratch {
     param([string]$PrivateDirectory)
     $path = Join-Path $PrivateDirectory ('tmp-' + [guid]::NewGuid().ToString('N'))
-    Initialize-LabPrivateDirectory $path
+    $null = Initialize-LabPrivateDirectory $path
     return $path
 }
 

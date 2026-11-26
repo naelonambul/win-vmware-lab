@@ -37,7 +37,7 @@ function Save-LabImageDownload {
     param([string]$Url, [string]$Destination)
     $null = Invoke-LabTool (Get-LabExecutable 'curl.exe') @('--fail', '--location', '--proto', '=https',
         '--proto-redir', '=https', '--silent', '--show-error', '--retry', '2', '--output', $Destination, $Url)
-    return $null
+    return
 }
 
 function Initialize-LabBaseFiles {

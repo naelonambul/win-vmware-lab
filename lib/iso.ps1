@@ -62,5 +62,5 @@ namespace Lab {
         }
         [IO.File]::Delete($temporary)
     }
-    return $null
+    return
 }

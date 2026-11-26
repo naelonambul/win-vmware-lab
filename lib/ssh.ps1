@@ -5,7 +5,7 @@ function New-LabEd25519Keypair {
         Throw-LabError runtime_error 'Could not generate an Ed25519 keypair.' 'Check OpenSSH installation and key directory permissions.'
     }
     Set-LabSecretsAcl $Path
-    return $null
+    return
 }
 
 function Ensure-LabSshKeypair {
