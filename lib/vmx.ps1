@@ -50,6 +50,10 @@ function Get-LabCloneNetworkEntries {
     $vnet = $null
     if ($Network -ne 'VMnet0') { $type = 'custom'; $vnet = $Network }
     return @{
+        'pciBridge0.present' = 'TRUE'
+        'pciBridge4.present' = 'TRUE'
+        'pciBridge4.virtualDev' = 'pcieRootPort'
+        'pciBridge4.functions' = '8'
         'ethernet0.present' = 'TRUE'
         'ethernet0.startConnected' = 'TRUE'
         'ethernet0.virtualDev' = 'vmxnet3'

@@ -116,6 +116,10 @@ scsi0.present = "TRUE"
 scsi0.virtualDev = "lsilogic"
 scsi0:0.present = "TRUE"
 scsi0:0.fileName = "disk.vmdk"
+pciBridge0.present = "TRUE"
+pciBridge4.present = "TRUE"
+pciBridge4.virtualDev = "pcieRootPort"
+pciBridge4.functions = "8"
 ethernet0.addressType = "generated"
 "@
         $null = Set-LabVmxEntries $vmx (Get-LabCloneNetworkEntries 'VMnet0')
