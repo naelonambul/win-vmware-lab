@@ -169,7 +169,8 @@ Windows 호스트 설정은 `windows/setup.cmd` (내부적으로 `setup.ps1` 실
      - **역할별 기동·초기화 순서**: 마스터 선행인지, 슬레이브/워커/저널·쿼럼 노드 선행인지, 동시 기동이 필요한지
      - **전체 종료 순서 및 재기동 순서**
      - **준비 상태(Readiness) 확인 쿼리/포트**
-   - 조사와 절차 기록 없이 임의 순서로 구성·기동하지 않으며, 비가역 초기화(`hdfs namenode -format`, 클러스터 최초 bootstrap 등)에는 중복 실행 방지 가드를 둔다.
+   - 조사와 절차 기록 없이 임의 순서로 구성·기동하지 않으며, 조사 결과는 **`docs/runbooks/<system>.md`**([docs/runbooks/TEMPLATE.md](docs/runbooks/TEMPLATE.md) 기준)에 저장해 초기 기동·재기동·재구축 시 재사용한다.
+   - 비가역 초기화(`hdfs namenode -format`, 클러스터 최초 bootstrap 등)에는 중복 실행 방지 가드를 둔다.
 2. **호스트별 독립 상태 + 공통 Bridged LAN 토폴로지**:
    - 각 노트북은 독립된 체크아웃, `lab.json`, `vms.tfvars.json`, Terraform state를 유지한다(1 호스트 = 1 상태).
    - 클러스터 노드는 Bridged LAN 고정 IP(`ip`, `gateway`, `dns`)를 할당해 호스트 간 IP 충돌 없이 직접 통신한다.
