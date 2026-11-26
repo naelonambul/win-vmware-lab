@@ -1,0 +1,59 @@
+# Lab local configuration & secrets
+lab.json
+vms.tfvars.json
+*.tfvars
+*.tfvars.json
+!*.example.json
+!*.tfvars.example.json
+.env
+*.env
+secrets.*
+*.pem
+*.key
+id_ed25519*
+id_rsa*
+known_hosts*
+
+# Runtime locks, generated inventory & logs
+.lab.lock
+inventory.json
+inventory.ini
+inventory.yml
+*.log
+tmp/
+.tmp/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+*.tfplan
+
+# VMware / Cloud images / Seed ISOs
+base/
+*.iso
+*.img
+*.qcow2
+*.vmdk
+*.vmx
+*.nvram
+*.vmsd
+*.vmsn
+*.vmem
+*.lck/
+
+# Ansible
+*.retry
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
