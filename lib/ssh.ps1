@@ -105,7 +105,7 @@ function Get-LabSshOptions {
     param($Config, [string]$Name)
     $knownHosts = (Join-Path $Config.private_dir 'known_hosts') -replace '\\', '/'
     $identity = Join-Path $Config.private_dir 'id_ed25519'
-    return @('-F', 'NUL', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', "UserKnownHostsFile=`"$knownHosts`"",
+    return @('-F', 'NUL', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', "UserKnownHostsFile=$knownHosts",
         '-o', 'GlobalKnownHostsFile=none', '-o', 'IdentitiesOnly=yes', '-o', 'HostKeyAlgorithms=ssh-ed25519',
         '-o', "HostKeyAlias=$Name", '-o', 'ConnectTimeout=5', '-o', 'ServerAliveInterval=10',
         '-o', 'ServerAliveCountMax=3', '-i', $identity)
@@ -114,7 +114,7 @@ function Get-LabSshOptions {
 function Invoke-LabSsh {
     param($Config, [string]$Name, [string]$Ip, [string]$Command, [int]$TimeoutSeconds = 180)
     $options = @(Get-LabSshOptions $Config $Name)
-    return Invoke-LabProcess (Get-LabExecutable 'ssh.exe') ($options + @('-n', "lab@$Ip", $Command)) -TimeoutSeconds $TimeoutSeconds
+    return Invoke-LabProcess (Get-LabExecutable 'ssh.exe') ($options + @('-T', '-n', "lab@$Ip", $Command)) -TimeoutSeconds $TimeoutSeconds
 }
 
 function Test-LabGuestReady {
