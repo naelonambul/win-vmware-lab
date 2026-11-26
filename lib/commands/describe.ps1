@@ -4,17 +4,17 @@ function Get-LabCommands {
         network = @{ description = 'Inspect VMware networks and bridge evidence.'; usage = 'lab network'; implemented = $true; lock = $false; dry_run = $false }
         status = @{ description = 'Check host tools, credentials, vmrest, and registered VM power.'; usage = 'lab status'; implemented = $true; lock = $false; dry_run = $false }
         account = @{ description = 'Save vmrest credentials interactively or restrict the secrets file ACL.'; usage = 'lab account [--lock]'; implemented = $true; lock = $false; dry_run = $false }
-        setup = @{ description = 'Prepare the Linux base image and lab-controller.'; usage = 'lab setup [--image <id>] [--recreate]'; implemented = $false; lock = $true; dry_run = $false }
-        up = @{ description = 'Create declared VMs and power on the requested selection.'; usage = 'lab up [<vm>...] [--all] [--allow-destroy] [--dry-run]'; implemented = $false; lock = $true; dry_run = $true }
-        configure = @{ description = 'Run ansible-playbook through lab-controller.'; usage = 'lab configure [PLAYBOOK] [options]'; implemented = $false; lock = $true; dry_run = $false }
-        down = @{ description = 'Shut down selected VMs and verify power off.'; usage = 'lab down (<vm>... | --all) [--hard] [--dry-run]'; implemented = $false; lock = $true; dry_run = $true }
-        destroy = @{ description = 'Destroy the confirmed VM set and clean up registrations and directories.'; usage = 'lab destroy --confirm=<names> [--dry-run]'; implemented = $false; lock = $true; dry_run = $true }
-        cleanup = @{ description = 'Retry unfinished VM deletion cleanup.'; usage = 'lab cleanup'; implemented = $false; lock = $true; dry_run = $false }
-        inventory = @{ description = 'Report connection information and groups for running VMs.'; usage = 'lab inventory [--format json|ansible]'; implemented = $false; lock = $false; dry_run = $false }
-        check = @{ description = 'Check SSH and bootstrap readiness for running VMs.'; usage = 'lab check [<vm>...]'; implemented = $false; lock = $false; dry_run = $false }
+        setup = @{ description = 'Prepare the Linux base image and lab-controller.'; usage = 'lab setup [--image <id>] [--recreate]'; implemented = $true; lock = $true; dry_run = $false }
+        up = @{ description = 'Create declared VMs and power on the requested selection.'; usage = 'lab up [<vm>...] [--all] [--allow-destroy] [--dry-run]'; implemented = $true; lock = $true; dry_run = $true }
+        configure = @{ description = 'Run ansible-playbook through lab-controller.'; usage = 'lab configure [PLAYBOOK] [options]'; implemented = $true; lock = $true; dry_run = $false }
+        down = @{ description = 'Shut down selected VMs and verify power off.'; usage = 'lab down (<vm>... | --all) [--hard] [--dry-run]'; implemented = $true; lock = $true; dry_run = $true }
+        destroy = @{ description = 'Destroy the confirmed VM set and clean up registrations and directories.'; usage = 'lab destroy --confirm=<names> [--dry-run]'; implemented = $true; lock = $true; dry_run = $true }
+        cleanup = @{ description = 'Retry unfinished VM deletion cleanup.'; usage = 'lab cleanup'; implemented = $true; lock = $true; dry_run = $false }
+        inventory = @{ description = 'Report connection information and groups for running VMs.'; usage = 'lab inventory [--format json|ansible]'; implemented = $true; lock = $false; dry_run = $false }
+        check = @{ description = 'Check SSH and bootstrap readiness for running VMs.'; usage = 'lab check [<vm>...]'; implemented = $true; lock = $false; dry_run = $false }
     }
     $commands.account.options = @{ '--lock' = 'Restrict the ACL of the existing secrets file without prompting.' }
-    $commands.setup.options = @{ '--image <id>' = 'Choose the base image.'; '--recreate' = 'Rebuild the base image.' }
+    $commands.setup.options = @{ '--image <id>' = 'Choose the base image.'; '--recreate' = 'Rebuild the selected base image and lab controller.' }
     $commands.up.options = @{ '--all' = 'Power on all declared VMs.'; '--allow-destroy' = 'Allow a plan containing deletion or replacement.' }
     $commands.configure.options = @{ '[options]' = 'Options for ansible-playbook.' }
     $commands.down.options = @{ '--all' = 'Select all managed VMs.'; '--hard' = 'Force power off.' }
@@ -23,7 +23,10 @@ function Get-LabCommands {
     foreach ($name in $commands.Keys) {
         if (-not $commands[$name].ContainsKey('options')) { $commands[$name].options = @{} }
     }
-    $commands
+    foreach ($name in 'up', 'down', 'destroy') {
+        $commands[$name].options['--dry-run'] = 'Preview the selected operation.'
+    }
+    return $commands
 }
 
 function Invoke-LabDescribe {
@@ -32,10 +35,14 @@ function Invoke-LabDescribe {
         commands = $Commands
         global_options = [ordered]@{
             '--json' = 'Request JSON output. All commands always emit JSON.'
-            '--dry-run' = 'Preview changes for up, down, or destroy. These commands are scheduled for Phase 2.'
+            '--dry-run' = 'Preview changes for up, down, or destroy.'
             '--help' = 'Print this command reference.'
         }
-        environment = @{ LAB_CONFIG_FILE = 'Override the lab.json path.' }
+        environment = @{
+            LAB_CONFIG_FILE = 'Override the lab.json path.'
+            LAB_DOWN_WAIT_SECONDS = 'Set the graceful shutdown timeout in seconds (default 120).'
+        }
+        images = @((Get-LabImageCatalog).Keys | Sort-Object)
         envelope_schema = [ordered]@{
             ok = @{ type = 'boolean'; meaning = 'True exactly when error is null.' }
             command = @{ type = 'string'; meaning = 'The recognized subcommand, or an empty string.' }
@@ -77,4 +84,5 @@ function Invoke-LabDescribe {
             'Preview destructive work, require explicit confirmation, and keep VMware network evidence read-only.'
         )
     }
+    return $null
 }

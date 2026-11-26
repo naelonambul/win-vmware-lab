@@ -18,16 +18,18 @@ function Find-LabHostExecutable {
             if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
         }
     }
-    if ($Name -in 'ssh.exe', 'sshd.exe' -and $env:SystemRoot) {
+    if ($Name -in 'ssh.exe', 'sshd.exe', 'ssh-keygen.exe', 'scp.exe' -and $env:SystemRoot) {
         $candidate = Join-Path $env:SystemRoot "System32\OpenSSH\$Name"
         if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
     }
     $command = Get-Command -Name $Name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($command) { return $command.Source }
     if ($Name -eq 'vmrest.exe') {
-        Get-Process -Name vmrest -ErrorAction SilentlyContinue | ForEach-Object { $_.Path } |
+        $procPath = Get-Process -Name vmrest -ErrorAction SilentlyContinue | ForEach-Object { $_.Path } |
             Where-Object { $_ } | Select-Object -First 1
+        if ($procPath) { return $procPath }
     }
+    return $null
 }
 
 function Get-LabHostTools {
@@ -52,7 +54,8 @@ function Invoke-LabStatus {
         tools = $tools
         secrets = $null
         vmrest = $api
-        bases = @{ managed_base_checks_available = $false; reason = 'Managed base preparation is scheduled for Phase 2.' }
+        bases = @{ managed_base_checks_available = $false; prepared = @() }
+        controller = $null
         vms = @()
     }
     foreach ($name in $tools.Keys) {
@@ -73,8 +76,20 @@ function Invoke-LabStatus {
     if (-not $credentials.username -or -not $credentials.password) {
         Throw-LabError secrets_missing 'The vmrest credentials are missing or unreadable.' 'Run lab account in an interactive terminal to store the vmrest account.'
     }
-    $registered = @(Get-LabVmrestVms -Url $Config.vmrest_url -Credentials $credentials -Evidence $api)
+    $registered = @(Get-LabVmrestVms -Url $Config.vmrest_url -Credentials $credentials -Evidence $api | Where-Object { $_ })
     $api.authenticated = $true
+    $Envelope.data.bases.managed_base_checks_available = $true
+    foreach ($image in ((Get-LabImageCatalog).Keys | Sort-Object)) {
+        try {
+            $base = Get-LabBaseRegistration $Config $registered $image -Optional
+            if ($base) { $Envelope.data.bases.prepared += $base }
+        } catch {
+            $Envelope.warnings += @{ code = 'base_registration_invalid'; message = 'Inspect the base registration and files.'; vm = "$image-base" }
+        }
+    }
+    try { $Envelope.data.controller = Get-LabControllerRecord $Config } catch {
+        $Envelope.warnings += @{ code = 'controller_record_invalid'; message = 'The controller record could not be read.' }
+    }
     $rows = [Collections.Generic.List[object]]::new()
     foreach ($registeredVm in $registered) {
         $name = [IO.Path]::GetFileNameWithoutExtension($registeredVm.path)
@@ -90,4 +105,5 @@ function Invoke-LabStatus {
     if ($Envelope.warnings | Where-Object code -eq 'host_tool_missing') {
         Throw-LabError runtime_error 'One or more required host tools are missing.' 'Review data.tools and install or locate the missing executables.'
     }
+    return $null
 }

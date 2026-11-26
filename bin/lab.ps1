@@ -10,49 +10,70 @@ $exitCode = 0
 $completed = $false
 
 try {
-    foreach ($library in @('config', 'lock', 'vmrest', 'network', 'commands/describe',
-            'commands/network', 'commands/status', 'commands/account')) {
+    foreach ($library in @('config', 'lock', 'vmrest', 'network', 'runtime', 'arguments', 'iso', 'vmx',
+            'cloudinit', 'ssh', 'terraform', 'images', 'controller', 'cleanup-journal',
+            'commands/describe', 'commands/network', 'commands/status', 'commands/account',
+            'commands/setup', 'commands/up', 'commands/down', 'commands/destroy', 'commands/cleanup',
+            'commands/inventory', 'commands/check', 'commands/configure')) {
         . (Join-Path $repository "lib/$library.ps1")
     }
+
+    . (Join-Path $repository 'lib/bootstrap-clone.ps1') -LibraryOnly
 
     $commands = Get-LabCommands
     $command = ''
     $helpRequested = $false
-    $options = [Collections.Generic.List[string]]::new()
+    $arguments = [Collections.Generic.List[string]]::new()
     foreach ($argument in $args) {
-        if ($argument -ceq '--json') { continue }
-        if ($argument -ceq '--help' -and -not $command) { $helpRequested = $true; continue }
-        if (-not $command -and $argument -notlike '-*') {
+        if (-not $command) {
+            if ($argument -ceq '--json') { continue }
+            if ($argument -ceq '--help') { $helpRequested = $true; continue }
             if (-not $commands.Contains($argument)) {
                 Throw-LabError usage_error 'Unknown lab command.' 'Run lab describe --json for the command reference.'
             }
             $command = $argument.ToLowerInvariant()
             $envelope.command = $command
         } else {
-            $options.Add($argument)
+            $arguments.Add($argument)
         }
     }
-    if ($options.Count -eq 1 -and $options[0] -ceq '--help') {
-        $helpRequested = $true
-        $options.Clear()
+    if ($helpRequested -or ($arguments.Count -eq 1 -and $arguments[0] -ceq '--help')) {
+        $command = 'describe'
+        $envelope.command = $command
+        $arguments.Clear()
     }
-    if ($helpRequested -and $options.Count -eq 0) {
-        $envelope.command = 'describe'
-        Invoke-LabDescribe $envelope $commands
-    } elseif (-not $command) {
+    if (-not $command) {
         Throw-LabError usage_error 'A lab command is required.' 'Run lab describe --json for the command reference.'
-    } elseif (-not $commands[$command].implemented) {
-        Throw-LabError runtime_error 'This command is not implemented in Phase 1.' 'Use lab describe --json to see the available commands. This command is scheduled for Phase 2.'
+    }
+    $options = Read-LabArguments $command $arguments.ToArray()
+    if ($command -eq 'describe') {
+        $null = Invoke-LabDescribe $envelope $commands
+    } elseif ($command -eq 'network') {
+        $null = Invoke-LabNetwork $envelope
     } else {
-        $lockOnly = $command -eq 'account' -and $options.Count -eq 1 -and $options[0] -ceq '--lock'
-        if ($options.Count -gt 0 -and -not $lockOnly) {
-            Throw-LabError usage_error 'Unsupported arguments for this command.' 'Run lab describe --json for supported options.'
-        }
-        switch ($command) {
-            'describe' { Invoke-LabDescribe $envelope $commands }
-            'network' { Invoke-LabNetwork $envelope }
-            'status' { Invoke-LabStatus $envelope (Get-LabConfig $repository) }
-            'account' { Invoke-LabAccount $envelope (Get-LabConfig $repository) -Lock:$lockOnly }
+        $config = Get-LabConfig $repository
+        $config.repo_dir = $repository
+        $lock = $null
+        try {
+            if ($commands[$command].lock -and -not $options.dry_run) {
+                Assert-LabSecretsPath $config.private_dir
+                $null = [IO.Directory]::CreateDirectory($config.private_dir)
+                $lock = Enter-LabLock $config.private_dir
+            }
+            switch ($command) {
+                'status' { $null = Invoke-LabStatus $envelope $config }
+                'account' { $null = Invoke-LabAccount $envelope $config -Lock:$options.lock }
+                'setup' { $null = Invoke-LabSetup $envelope $config $options }
+                'up' { $null = Invoke-LabUp $envelope $config $options }
+                'down' { $null = Invoke-LabDown $envelope $config $options }
+                'destroy' { $null = Invoke-LabDestroy $envelope $config $options }
+                'cleanup' { $null = Invoke-LabCleanup $envelope $config }
+                'inventory' { $null = Invoke-LabInventory $envelope $config $options }
+                'check' { $null = Invoke-LabCheck $envelope $config $options }
+                'configure' { $null = Invoke-LabConfigure $envelope $config $options }
+            }
+        } finally {
+            if ($lock) { $null = Exit-LabLock $lock }
         }
     }
     $completed = $true

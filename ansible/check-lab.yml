@@ -1,0 +1,17 @@
+---
+- name: Check lab guests
+  hosts: lab
+  gather_facts: true
+  tasks:
+    - name: Verify SSH connectivity
+      ansible.builtin.ping:
+
+    - name: Verify Linux OS facts
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.system == 'Linux'
+          - ansible_facts.distribution | length > 0
+
+    - name: Verify passwordless sudo
+      ansible.builtin.command: sudo -n true
+      changed_when: false
