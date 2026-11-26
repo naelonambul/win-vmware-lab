@@ -5,7 +5,7 @@ function Get-LabControllerRecord {
     if (-not [IO.File]::Exists($path)) { return $null }
     $record = ConvertFrom-Json -InputObject (Read-LabUtf8File $path)
     if ($record.name -ne 'lab-controller' -or -not (Test-LabSamePath $record.path (Get-LabExpectedVmx $Config 'lab-controller')) -or
-        $record.stage -notin 'cloning', 'bootstrap', 'prepared' -or ($record.stage -ne 'cloning' -and -not $record.id)) {
+        $record.stage -notin 'cloning', 'bootstrap', 'booting', 'prepared' -or ($record.stage -ne 'cloning' -and -not $record.id)) {
         Throw-LabError config_error 'The controller record does not match its managed location or stage.' 'Inspect controller.json and vmrest registrations.'
     }
     return $record
@@ -111,12 +111,16 @@ function Initialize-LabController {
         $null = Initialize-LabClone $Config $Credentials $vm -InstallAnsible
         $public = [IO.Path]::Combine([IO.Path]::GetDirectoryName($vm.path), '.lab-guest', 'host.pub')
         $null = Update-LabKnownHosts $Config $vm.name ((Read-LabUtf8File $public).Trim())
-        $vm.stage = 'prepared'
+        $vm.stage = 'booting'
         $null = Save-LabControllerRecord $Config $vm
     }
     $registered = @(Get-LabVmrestVms $Config.vmrest_url $Credentials | Where-Object { $_ })
     $null = Get-LabMatchedRegistration $registered $vm
     $ip = Wait-LabControllerReady $Envelope $Config $Credentials $vm
+    if ($vm.stage -ne 'prepared') {
+        $vm.stage = 'prepared'
+        $null = Save-LabControllerRecord $Config $vm
+    }
     return @{ name = $vm.name; id = $vm.id; path = $vm.path; ip = $ip; network = $vm.network }
 }
 
