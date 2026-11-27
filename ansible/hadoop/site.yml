@@ -1,0 +1,180 @@
+---
+- name: Install and configure Apache Hadoop 3.4.1 on Master and Worker
+  hosts: hadoop_master:hadoop_worker
+  become: true
+  vars:
+    hadoop_version: "3.4.1"
+    hadoop_tarball: "hadoop-{{ hadoop_version }}-lean.tar.gz"
+    hadoop_url: "https://dlcdn.apache.org/hadoop/common/hadoop-{{ hadoop_version }}/{{ hadoop_tarball }}"
+    hadoop_master_hostname: "{{ groups['hadoop_master'][0] }}"
+    java_home: "/usr/lib/jvm/java-11-openjdk-amd64"
+  tasks:
+    - name: Populate /etc/hosts for Hadoop cluster nodes
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        regexp: "\\s{{ item }}$"
+        line: "{{ hostvars[item]['ansible_host'] }} {{ item }}"
+      loop: "{{ groups['hadoop_master'] + groups['hadoop_worker'] }}"
+
+    - name: Install OpenJDK 11 and curl
+      ansible.builtin.apt:
+        name:
+          - openjdk-11-jdk-headless
+          - curl
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create hadoop system user
+      ansible.builtin.user:
+        name: hadoop
+        system: true
+        create_home: true
+        home: /var/lib/hadoop
+        shell: /bin/bash
+
+    - name: Download Hadoop lean tarball
+      ansible.builtin.get_url:
+        url: "{{ hadoop_url }}"
+        dest: "/tmp/{{ hadoop_tarball }}"
+        mode: "0644"
+        timeout: 180
+
+    - name: Extract Hadoop tarball to /opt
+      ansible.builtin.unarchive:
+        src: "/tmp/{{ hadoop_tarball }}"
+        dest: /opt
+        remote_src: true
+        creates: "/opt/hadoop-{{ hadoop_version }}/bin/hdfs"
+        owner: hadoop
+        group: hadoop
+
+    - name: Create /opt/hadoop symlink
+      ansible.builtin.file:
+        src: "/opt/hadoop-{{ hadoop_version }}"
+        dest: /opt/hadoop
+        state: link
+        owner: hadoop
+        group: hadoop
+
+    - name: Create HDFS data and log directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: hadoop
+        group: hadoop
+      loop:
+        - /data/hdfs/namenode
+        - /data/hdfs/datanode
+        - "/opt/hadoop-{{ hadoop_version }}/logs"
+
+    - name: Set JAVA_HOME in hadoop-env.sh
+      ansible.builtin.lineinfile:
+        path: /opt/hadoop/etc/hadoop/hadoop-env.sh
+        regexp: '^#?\s*export JAVA_HOME='
+        line: "export JAVA_HOME={{ java_home }}"
+
+    - name: Deploy Hadoop XML configuration files
+      ansible.builtin.template:
+        src: "templates/{{ item }}.j2"
+        dest: "/opt/hadoop/etc/hadoop/{{ item }}"
+        owner: hadoop
+        group: hadoop
+        mode: "0644"
+      loop:
+        - core-site.xml
+        - hdfs-site.xml
+        - yarn-site.xml
+        - mapred-site.xml
+
+- name: Format NameNode and start Master daemons
+  hosts: hadoop_master
+  become: true
+  tasks:
+    - name: Format HDFS NameNode once (guarded by VERSION file)
+      ansible.builtin.command:
+        cmd: sudo -u hadoop env JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64 /opt/hadoop/bin/hdfs namenode -format -nonInteractive
+        creates: /data/hdfs/namenode/current/VERSION
+
+    - name: Install systemd units for NameNode and ResourceManager
+      ansible.builtin.template:
+        src: templates/hadoop-service.service.j2
+        dest: "/etc/systemd/system/{{ item.name }}.service"
+        mode: "0644"
+      loop:
+        - { name: hadoop-namenode, desc: NameNode, cmd: "hdfs namenode" }
+        - { name: hadoop-resourcemanager, desc: ResourceManager, cmd: "yarn resourcemanager" }
+      register: master_units
+
+    - name: Reload systemd on Master
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: master_units.changed
+
+    - name: Enable and start NameNode and ResourceManager
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop:
+        - hadoop-namenode
+        - hadoop-resourcemanager
+
+    - name: Wait for NameNode HTTP port 9870 and ResourceManager HTTP port 8088
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: "{{ item }}"
+        timeout: 60
+      loop:
+        - 9870
+        - 8088
+
+- name: Start Worker daemons (DataNode and NodeManager)
+  hosts: hadoop_worker
+  become: true
+  tasks:
+    - name: Install systemd units for DataNode and NodeManager
+      ansible.builtin.template:
+        src: templates/hadoop-service.service.j2
+        dest: "/etc/systemd/system/{{ item.name }}.service"
+        mode: "0644"
+      loop:
+        - { name: hadoop-datanode, desc: DataNode, cmd: "hdfs datanode" }
+        - { name: hadoop-nodemanager, desc: NodeManager, cmd: "yarn nodemanager" }
+      register: worker_units
+
+    - name: Reload systemd on Worker
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: worker_units.changed
+
+    - name: Enable and start DataNode and NodeManager
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop:
+        - hadoop-datanode
+        - hadoop-nodemanager
+
+- name: Verify HDFS DataNode and YARN NodeManager registration
+  hosts: hadoop_master
+  become: true
+  tasks:
+    - name: Wait for at least 1 live DataNode in HDFS
+      ansible.builtin.command:
+        cmd: sudo -u hadoop env JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64 /opt/hadoop/bin/hdfs dfsadmin -report
+      register: hdfs_report
+      changed_when: false
+      retries: 15
+      delay: 3
+      until: "'Live datanodes (1)' in hdfs_report.stdout"
+
+    - name: Wait for at least 1 running NodeManager in YARN
+      ansible.builtin.command:
+        cmd: sudo -u hadoop env JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64 /opt/hadoop/bin/yarn node -list
+      register: yarn_nodes
+      changed_when: false
+      retries: 15
+      delay: 3
+      until: "'Total Nodes:1' in yarn_nodes.stdout"

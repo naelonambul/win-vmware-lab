@@ -1,0 +1,19 @@
+[Unit]
+Description=Apache Hadoop {{ item.desc }}
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hadoop
+Group=hadoop
+Environment=JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64
+Environment=HADOOP_HOME=/opt/hadoop
+Environment=HADOOP_CONF_DIR=/opt/hadoop/etc/hadoop
+ExecStart=/opt/hadoop/bin/{{ item.cmd }}
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
