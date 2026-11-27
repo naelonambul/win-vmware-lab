@@ -90,7 +90,7 @@ What `Install` configures (`Remove` removes only the managed task and managed fi
 
 `vmrest` has its own HTTP Basic Auth account, separate from Windows and Linux guest accounts:
 1. In an interactive terminal as the target Windows user, run `vmrest.exe -C` to set the `vmrest` API username and password (stored in `vmrest.cfg` in that user's profile; password is not stored readably).
-2. Store the scripts' copy of the account in the secrets file (`%USERPROFILE%\.config\win-vmware-lab\secrets.env` by default, or point `lab.json`'s `secrets_file` to `%USERPROFILE%\.env` if already present) by having the user run:
+2. If using a custom `secrets_file` (such as `%USERPROFILE%\.env`), set it in `lab.json` first. Then store the scripts' copy of the account by having the user run:
    ```powershell
    .\lab.cmd account
    ```
@@ -139,5 +139,5 @@ Other required tools (`tar.exe`, `curl.exe`, `ssh.exe`, `ssh-keygen.exe`, `scp.e
 - [ ] `.\windows\setup.cmd Status -Json` exits `0` (`sshd` Running/Automatic, `VMware vmrest API` S4U Boot task Running, AC sleep/hibernate `0`)
 - [ ] `.\lab.cmd status` exits `0` (`vmrest` unauthenticated `401`, authenticated `200`, `terraform` found)
 - [ ] `.\lab.cmd setup` exits `0` (`ubuntu-24.04-base` + `lab-controller` ready with `ansible-playbook`)
-- [ ] Disposable test VM (create `vms.tfvars.json` in an isolated `private_dir` / state): `up --dry-run` → `up --all` → `check` → `configure` (run 1 & run 2 idempotent `changed=0 failed=0`) → `down --all` (`poweredOff` via API) → `destroy --confirm=<all-managed-names>` (VMX/VMDK/ISO/dir removed; base, `lab-controller`, unrelated VMs untouched) → `status` exit `0`
+- [ ] Disposable test VM (create `vms.tfvars.json` in the checkout root with an isolated `private_dir` for Terraform state): `up --dry-run` → `up --all` → `check` → `configure` (run 1 & run 2 idempotent `changed=0 failed=0`) → `down --all` (`poweredOff` via API) → `destroy --confirm=<all-managed-names>` (VMX/VMDK/ISO/dir removed; base, `lab-controller`, unrelated VMs untouched) → `status` exit `0`
 - [ ] **No-logon reboot check**: After a real Windows reboot with nobody logged on (`quser` reports no users), remote SSH login succeeds and `.\lab.cmd status` exits `0`

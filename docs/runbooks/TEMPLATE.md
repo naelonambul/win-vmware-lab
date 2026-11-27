@@ -39,23 +39,23 @@
 
 ## 4. 초기 기동 및 부트스트랩 순서 (Initial Boot Order)
 
-1. **전 호스트 VM 오프라인 준비**: 각 호스트에서 `lab up` (OFF 상태로 생성·부트스트랩)
+1. **전 호스트 VM 오프라인 준비**: 각 호스트에서 `.\lab.cmd up` (OFF 상태로 생성·부트스트랩)
 2. **Step 1 — `<선행 역할 VM / 호스트>`**:
-   - 기동 명령: `lab up <vm>...`
+   - 기동 명령: `.\lab.cmd up <vm>...`
    - 사전 설정 / 초기화: `<Ansible playbook 또는 명령>`
-   - 준비 확인: `lab check` / `lab check --peer <ip:port>` / `<서비스 Readiness 쿼리>`
+   - 준비 확인: `.\lab.cmd check <vm>...` / `.\lab.cmd check --peer <ip:port>` / `<서비스 Readiness 쿼리>`
 3. **Step 2 — `<후속 역할 VM / 호스트>`**:
-   - 선행 피어 확인: `lab check --peer <선행_ip:port> --wait 120`
-   - 기동 명령: `lab up <vm>...`
+   - 선행 피어 확인: `.\lab.cmd check --peer <선행_ip:port> --wait 120`
+   - 기동 명령: `.\lab.cmd up <vm>...`
    - 구성 및 합류: `<Ansible playbook 또는 명령>`
-   - 준비 확인: `<클러스터 멤버십/복제/워커 등록 확인 쿼리>`
+   - 준비 확인: `.\lab.cmd check <vm>...` / `<클러스터 멤버십/복제/워커 등록 확인 쿼리>`
 
 ---
 
 ## 5. 정상 종료 순서 (Full Shutdown Order)
 
-1. `<서비스 중지 및 종료 선행 역할>`: `<서비스 stop 명령>` → `lab down <vm>...`
-2. `<최후 종료 역할 (예: 마지막 정지 노드 기록이 필요한 마스터/프라이머리)>`: `<서비스 stop 명령>` → `lab down <vm>...`
+1. `<서비스 중지 및 종료 선행 역할>`: `<서비스 stop 명령>` → `.\lab.cmd down <vm>...`
+2. `<최후 종료 역할 (예: 마지막 정지 노드 기록이 필요한 마스터/프라이머리)>`: `<서비스 stop 명령>` → `.\lab.cmd down <vm>...`
 - **주의**: 강제 종료(`--hard`)는 데이터/쿼럼 손상 위험이 있으므로 사용자 확인 없이 금지.
 
 ---
