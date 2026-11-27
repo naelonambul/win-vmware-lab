@@ -9,6 +9,16 @@ Use this playbook to prepare a new headless Windows PC/laptop as a `win-vmware-l
 - **Secrets stay private.** Never print, log, or commit `lab.json`, `vms.tfvars.json`, `secrets.env`/`.env`, SSH private keys, or Terraform state. Users enter `vmrest` credentials interactively in their own terminal.
 - **Restart handling.** If `OpenSSH.Server` or VMware Workstation installation requires a Windows restart, reboot cleanly and rerun `.\windows\setup.cmd Install` after reconnecting.
 
+## Installation Order (and Why It Matters)
+
+Follow this order on a new Windows PC:
+1. **VMware Workstation Pro (17.5.2+)** — manual install required (Broadcom portal login & trade-compliance screening). Must exist on disk before `windows\setup.cmd Install` because `Install` verifies local `vmrest.exe` to register the S4U boot task.
+2. **Bridged network check (`.\lab.cmd network`)** — confirm `VMnet0` resolves to the active physical LAN NIC before creating any bases or VMs.
+3. **OpenSSH Server, firewall, `vmrest` boot task, AC power (`.\windows\setup.cmd Install`, elevated)** — `setup.cmd` wraps `setup.ps1` with `-ExecutionPolicy Bypass` for that run only.
+4. **`vmrest` account (`vmrest.exe -C` + `.\lab.cmd account`)** — keep the API credentials in the restricted secrets file (or run `.\lab.cmd account --lock` if `secrets_acl_broad` warns).
+5. **Terraform (`1.10+`)** — install into Machine `PATH`.
+6. **Base VM & `lab-controller` (`.\lab.cmd setup`)** — supported images: `ubuntu-24.04` (default, OVA + SHA256), `ubuntu-22.04` (OVA + SHA256), `debian-13` (tar.xz + SHA512 over HTTPS, unsigned), `oraclelinux-8` (pinned SHA256 VMDK + `kernel-uek-modules` RPM for `vmxnet3`). Guests only need `cloud-init`, SSH, `sudo`, and `python3` (fixed user `lab`; VMware Tools optional).
+
 ---
 
 ## 1. Discover the Machine (Read-Only)
