@@ -1,0 +1,127 @@
+---
+- name: Install and configure MySQL 8.0 on Primary and Replica
+  hosts: mysql_primary:mysql_replica
+  become: true
+  tasks:
+    - name: Install mysql-server package
+      ansible.builtin.apt:
+        name: mysql-server
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Remove legacy 60-replication.cnf if present
+      ansible.builtin.file:
+        path: /etc/mysql/mysql.conf.d/60-replication.cnf
+        state: absent
+      notify: Restart mysql
+
+    - name: Deploy replication configuration drop-in
+      ansible.builtin.template:
+        src: templates/60-replication.cnf.j2
+        dest: /etc/mysql/mysql.conf.d/zz-replication.cnf
+        owner: root
+        group: root
+        mode: "0644"
+      vars:
+        mysql_role: "{{ 'primary' if 'mysql_primary' in group_names else 'replica' }}"
+        mysql_server_id: "{{ 1 if 'mysql_primary' in group_names else 2 }}"
+      notify: Restart mysql
+
+    - name: Ensure mysql service is enabled and started
+      ansible.builtin.service:
+        name: mysql
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Restart mysql
+      ansible.builtin.service:
+        name: mysql
+        state: restarted
+
+- name: Configure MySQL 8.0 Primary replication user and test database
+  hosts: mysql_primary
+  become: true
+  vars:
+    mysql_repl_user: repl
+    mysql_repl_password: lab_mysql_repl_pass_change_me
+    mysql_repl_cidr: "192.168.0.%"
+  tasks:
+    - name: Check if replication user already exists
+      ansible.builtin.command:
+        cmd: >-
+          mysql -NBe
+          "SELECT COUNT(*) FROM mysql.user WHERE user='{{ mysql_repl_user }}' AND host='{{ mysql_repl_cidr }}';"
+      register: mysql_repl_user_count
+      changed_when: false
+
+    - name: Create replication user and grant REPLICATION SLAVE
+      ansible.builtin.command:
+        cmd: >-
+          mysql -e
+          "CREATE USER IF NOT EXISTS '{{ mysql_repl_user }}'@'{{ mysql_repl_cidr }}' IDENTIFIED BY '{{ mysql_repl_password }}';
+          GRANT REPLICATION SLAVE ON *.* TO '{{ mysql_repl_user }}'@'{{ mysql_repl_cidr }}';
+          FLUSH PRIVILEGES;"
+      when: mysql_repl_user_count.stdout | trim == '0'
+
+    - name: Check if test table already exists
+      ansible.builtin.command:
+        cmd: >-
+          mysql -NBe
+          "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='lab_repl_test' AND table_name='markers';"
+      register: mysql_marker_table
+      changed_when: false
+
+    - name: Create test database and markers table on Primary
+      ansible.builtin.command:
+        cmd: >-
+          mysql -e
+          "CREATE DATABASE IF NOT EXISTS lab_repl_test;
+          CREATE TABLE IF NOT EXISTS lab_repl_test.markers (id INT PRIMARY KEY, label VARCHAR(64) NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);"
+      when: mysql_marker_table.stdout | trim == '0'
+
+- name: Configure MySQL 8.0 Replica GTID replication
+  hosts: mysql_replica
+  become: true
+  vars:
+    mysql_repl_user: repl
+    mysql_repl_password: lab_mysql_repl_pass_change_me
+    mysql_primary_ip: "{{ hostvars[groups['mysql_primary'][0]]['ansible_host'] }}"
+  tasks:
+    - name: Inspect current replica status
+      ansible.builtin.command:
+        cmd: mysql -e "SHOW REPLICA STATUS\G"
+      register: mysql_replica_before
+      changed_when: false
+
+    - name: Configure and start GTID replication on Replica
+      ansible.builtin.command:
+        cmd: >-
+          mysql -e
+          "STOP REPLICA;
+          RESET REPLICA ALL;
+          CHANGE REPLICATION SOURCE TO
+            SOURCE_HOST='{{ mysql_primary_ip }}',
+            SOURCE_USER='{{ mysql_repl_user }}',
+            SOURCE_PASSWORD='{{ mysql_repl_password }}',
+            SOURCE_PORT=3306,
+            SOURCE_AUTO_POSITION=1,
+            GET_SOURCE_PUBLIC_KEY=1;
+          START REPLICA;"
+      when: >-
+        ('Replica_IO_Running: Yes' not in mysql_replica_before.stdout) or
+        ('Replica_SQL_Running: Yes' not in mysql_replica_before.stdout)
+
+    - name: Wait for Replica IO and SQL threads to be running
+      ansible.builtin.command:
+        cmd: mysql -e "SHOW REPLICA STATUS\G"
+      register: mysql_replica_after
+      changed_when: false
+      retries: 10
+      delay: 2
+      until: >-
+        ('Replica_IO_Running: Yes' in mysql_replica_after.stdout) and
+        ('Replica_SQL_Running: Yes' in mysql_replica_after.stdout) and
+        ('Last_IO_Errno: 0' in mysql_replica_after.stdout) and
+        ('Last_SQL_Errno: 0' in mysql_replica_after.stdout)
