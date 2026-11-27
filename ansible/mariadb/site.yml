@@ -1,0 +1,125 @@
+---
+- name: Install and configure MariaDB 10.11 on Primary and Replica
+  hosts: mariadb_primary:mariadb_replica
+  become: true
+  vars:
+    mariadb_repl_user: repl
+    mariadb_repl_password: lab_repl_pass_change_me
+    mariadb_repl_cidr: "192.168.0.%"
+  tasks:
+    - name: Install mariadb-server package
+      ansible.builtin.apt:
+        name: mariadb-server
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Deploy replication configuration drop-in
+      ansible.builtin.template:
+        src: templates/60-replication.cnf.j2
+        dest: /etc/mysql/mariadb.conf.d/60-replication.cnf
+        owner: root
+        group: root
+        mode: "0644"
+      vars:
+        mariadb_role: "{{ 'primary' if 'mariadb_primary' in group_names else 'replica' }}"
+        mariadb_server_id: "{{ 1 if 'mariadb_primary' in group_names else 2 }}"
+      notify: Restart mariadb
+
+    - name: Ensure mariadb service is enabled and started
+      ansible.builtin.service:
+        name: mariadb
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Restart mariadb
+      ansible.builtin.service:
+        name: mariadb
+        state: restarted
+
+- name: Configure MariaDB Primary replication user and test database
+  hosts: mariadb_primary
+  become: true
+  vars:
+    mariadb_repl_user: repl
+    mariadb_repl_password: lab_repl_pass_change_me
+    mariadb_repl_cidr: "192.168.0.%"
+  tasks:
+    - name: Check if replication user already exists
+      ansible.builtin.command:
+        cmd: >-
+          mariadb -NBe
+          "SELECT COUNT(*) FROM mysql.user WHERE user='{{ mariadb_repl_user }}' AND host='{{ mariadb_repl_cidr }}';"
+      register: repl_user_count
+      changed_when: false
+
+    - name: Create replication user and grant REPLICATION SLAVE
+      ansible.builtin.command:
+        cmd: >-
+          mariadb -e
+          "CREATE USER IF NOT EXISTS '{{ mariadb_repl_user }}'@'{{ mariadb_repl_cidr }}' IDENTIFIED BY '{{ mariadb_repl_password }}';
+          GRANT REPLICATION SLAVE ON *.* TO '{{ mariadb_repl_user }}'@'{{ mariadb_repl_cidr }}';
+          FLUSH PRIVILEGES;"
+      when: repl_user_count.stdout | trim == '0'
+
+    - name: Check if test table already exists
+      ansible.builtin.command:
+        cmd: >-
+          mariadb -NBe
+          "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='lab_repl_test' AND table_name='markers';"
+      register: marker_table_count
+      changed_when: false
+
+    - name: Create test database and markers table on Primary
+      ansible.builtin.command:
+        cmd: >-
+          mariadb -e
+          "CREATE DATABASE IF NOT EXISTS lab_repl_test;
+          CREATE TABLE IF NOT EXISTS lab_repl_test.markers (id INT PRIMARY KEY, label VARCHAR(64) NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);"
+      when: marker_table_count.stdout | trim == '0'
+
+- name: Configure MariaDB Replica GTID replication
+  hosts: mariadb_replica
+  become: true
+  vars:
+    mariadb_repl_user: repl
+    mariadb_repl_password: lab_repl_pass_change_me
+    mariadb_primary_ip: "{{ hostvars[groups['mariadb_primary'][0]]['ansible_host'] }}"
+  tasks:
+    - name: Inspect current replica status
+      ansible.builtin.command:
+        cmd: mariadb -e "SHOW REPLICA STATUS\G"
+      register: replica_status_before
+      changed_when: false
+
+    - name: Configure and start GTID replication on Replica
+      ansible.builtin.command:
+        cmd: >-
+          mariadb -e
+          "STOP REPLICA;
+          RESET REPLICA ALL;
+          SET GLOBAL gtid_slave_pos = '';
+          CHANGE MASTER TO
+            MASTER_HOST='{{ mariadb_primary_ip }}',
+            MASTER_USER='{{ mariadb_repl_user }}',
+            MASTER_PASSWORD='{{ mariadb_repl_password }}',
+            MASTER_PORT=3306,
+            MASTER_USE_GTID=slave_pos;
+          START REPLICA;"
+      when: >-
+        ('Slave_IO_Running: Yes' not in replica_status_before.stdout) or
+        ('Slave_SQL_Running: Yes' not in replica_status_before.stdout)
+
+    - name: Wait for Replica IO and SQL threads to be running
+      ansible.builtin.command:
+        cmd: mariadb -e "SHOW REPLICA STATUS\G"
+      register: replica_status_after
+      changed_when: false
+      retries: 10
+      delay: 2
+      until: >-
+        ('Slave_IO_Running: Yes' in replica_status_after.stdout) and
+        ('Slave_SQL_Running: Yes' in replica_status_after.stdout) and
+        ('Last_IO_Errno: 0' in replica_status_after.stdout) and
+        ('Last_SQL_Errno: 0' in replica_status_after.stdout)
