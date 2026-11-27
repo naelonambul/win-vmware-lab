@@ -1,0 +1,103 @@
+---
+- name: Install OpenJDK 17 and Apache Kafka 4.0.0 on Broker and Client
+  hosts: kafka_broker:kafka_client
+  become: true
+  vars:
+    kafka_version: "4.1.2"
+    kafka_scala: "2.13"
+    kafka_tarball: "kafka_{{ kafka_scala }}-{{ kafka_version }}.tgz"
+    kafka_url: "https://dlcdn.apache.org/kafka/{{ kafka_version }}/{{ kafka_tarball }}"
+  tasks:
+    - name: Install OpenJDK 17 and curl
+      ansible.builtin.apt:
+        name:
+          - openjdk-17-jdk-headless
+          - curl
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create kafka system user
+      ansible.builtin.user:
+        name: kafka
+        system: true
+        create_home: true
+        home: /var/lib/kafka
+        shell: /bin/bash
+
+    - name: Download Kafka 4.0.0 tarball
+      ansible.builtin.get_url:
+        url: "{{ kafka_url }}"
+        dest: "/tmp/{{ kafka_tarball }}"
+        mode: "0644"
+        timeout: 180
+
+    - name: Extract Kafka tarball to /opt
+      ansible.builtin.unarchive:
+        src: "/tmp/{{ kafka_tarball }}"
+        dest: /opt
+        remote_src: true
+        creates: "/opt/kafka_{{ kafka_scala }}-{{ kafka_version }}/bin/kafka-server-start.sh"
+        owner: kafka
+        group: kafka
+
+    - name: Create /opt/kafka symlink
+      ansible.builtin.file:
+        src: "/opt/kafka_{{ kafka_scala }}-{{ kafka_version }}"
+        dest: /opt/kafka
+        state: link
+        owner: kafka
+        group: kafka
+
+- name: Configure, format, and start Kafka 4.0.0 KRaft Broker
+  hosts: kafka_broker
+  become: true
+  vars:
+    kafka_broker_ip: "{{ ansible_host }}"
+  tasks:
+    - name: Create Kafka log directory
+      ansible.builtin.file:
+        path: /data/kafka-logs
+        state: directory
+        owner: kafka
+        group: kafka
+        mode: "0755"
+
+    - name: Deploy KRaft server.properties
+      ansible.builtin.template:
+        src: templates/kraft-server.properties.j2
+        dest: /opt/kafka/config/kraft-server.properties
+        owner: kafka
+        group: kafka
+        mode: "0644"
+
+    - name: Format KRaft storage directory once (guarded by meta.properties)
+      ansible.builtin.shell: >-
+        CLUSTER_ID=$(JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 /opt/kafka/bin/kafka-storage.sh random-uuid) &&
+        sudo -u kafka env JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+        /opt/kafka/bin/kafka-storage.sh format -t "$CLUSTER_ID" -c /opt/kafka/config/kraft-server.properties
+      args:
+        creates: /data/kafka-logs/meta.properties
+
+    - name: Install kafka systemd unit
+      ansible.builtin.template:
+        src: templates/kafka.service.j2
+        dest: /etc/systemd/system/kafka.service
+        mode: "0644"
+      register: kafka_unit
+
+    - name: Reload systemd on Broker
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: kafka_unit.changed
+
+    - name: Enable and start kafka service
+      ansible.builtin.service:
+        name: kafka
+        state: started
+        enabled: true
+
+    - name: Wait for Kafka client port 9092
+      ansible.builtin.wait_for:
+        port: 9092
+        timeout: 60
