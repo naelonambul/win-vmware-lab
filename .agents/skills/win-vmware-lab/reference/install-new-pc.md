@@ -12,7 +12,7 @@ Use this playbook to prepare a new headless Windows PC/laptop as a `win-vmware-l
 ## Installation Order (and Why It Matters)
 
 Follow this order on a new Windows PC:
-1. **VMware Workstation Pro (17.5.2+)** — manual install required (Broadcom portal login & trade-compliance screening). Must exist on disk before `windows\setup.cmd Install` because `Install` verifies local `vmrest.exe` to register the S4U boot task.
+1. **VMware Workstation Pro** — manual install required (Broadcom portal login & trade-compliance screening). Must exist on disk before `windows\setup.cmd Install` because `Install` verifies local `vmrest.exe` to register the S4U boot task.
 2. **Bridged network check (`.\lab.cmd network`)** — confirm `VMnet0` resolves to the active physical LAN NIC before creating any bases or VMs.
 3. **OpenSSH Server, firewall, `vmrest` boot task, AC power (`.\windows\setup.cmd Install`, elevated)** — `setup.cmd` wraps `setup.ps1` with `-ExecutionPolicy Bypass` for that run only.
 4. **`vmrest` account (`vmrest.exe -C` + `.\lab.cmd account`)** — keep the API credentials in the restricted secrets file (or run `.\lab.cmd account --lock` if `secrets_acl_broad` warns).
