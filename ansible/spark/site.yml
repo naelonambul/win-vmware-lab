@@ -1,0 +1,138 @@
+---
+- name: Install and configure Apache Spark 3.5.5 on Master and Worker
+  hosts: spark_master:spark_worker
+  become: true
+  vars:
+    spark_version: "3.5.10"
+    spark_tarball: "spark-{{ spark_version }}-bin-hadoop3.tgz"
+    spark_url: "https://dlcdn.apache.org/spark/spark-{{ spark_version }}/{{ spark_tarball }}"
+    spark_master_hostname: "{{ groups['spark_master'][0] }}"
+  tasks:
+    - name: Populate /etc/hosts for Spark cluster nodes
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        regexp: "\\s{{ item }}$"
+        line: "{{ hostvars[item]['ansible_host'] }} {{ item }}"
+      loop: "{{ groups['spark_master'] + groups['spark_worker'] }}"
+
+    - name: Install OpenJDK 11 and curl
+      ansible.builtin.apt:
+        name:
+          - openjdk-11-jdk-headless
+          - curl
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create spark system user
+      ansible.builtin.user:
+        name: spark
+        system: true
+        create_home: true
+        home: /var/lib/spark
+        shell: /bin/bash
+
+    - name: Download Spark tarball
+      ansible.builtin.get_url:
+        url: "{{ spark_url }}"
+        dest: "/tmp/{{ spark_tarball }}"
+        mode: "0644"
+        timeout: 180
+
+    - name: Extract Spark tarball to /opt
+      ansible.builtin.unarchive:
+        src: "/tmp/{{ spark_tarball }}"
+        dest: /opt
+        remote_src: true
+        creates: "/opt/spark-{{ spark_version }}-bin-hadoop3/bin/spark-submit"
+        owner: spark
+        group: spark
+
+    - name: Create /opt/spark symlink
+      ansible.builtin.file:
+        src: "/opt/spark-{{ spark_version }}-bin-hadoop3"
+        dest: /opt/spark
+        state: link
+        owner: spark
+        group: spark
+
+    - name: Deploy spark-env.sh
+      ansible.builtin.template:
+        src: templates/spark-env.sh.j2
+        dest: /opt/spark/conf/spark-env.sh
+        owner: spark
+        group: spark
+        mode: "0755"
+
+- name: Configure and start Spark Master
+  hosts: spark_master
+  become: true
+  vars:
+    spark_service_desc: "Master"
+    spark_exec_start: "/opt/spark/bin/spark-class org.apache.spark.deploy.master.Master --host {{ inventory_hostname }} --port 7077 --webui-port 8080"
+  tasks:
+    - name: Install spark-master systemd unit
+      ansible.builtin.template:
+        src: templates/spark-service.service.j2
+        dest: /etc/systemd/system/spark-master.service
+        mode: "0644"
+      register: master_unit
+
+    - name: Reload systemd on Master
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: master_unit.changed
+
+    - name: Enable and start spark-master
+      ansible.builtin.service:
+        name: spark-master
+        state: started
+        enabled: true
+
+    - name: Wait for Spark Master RPC 7077 and Web UI 8080
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: "{{ item }}"
+        timeout: 60
+      loop:
+        - 7077
+        - 8080
+
+- name: Configure and start Spark Worker
+  hosts: spark_worker
+  become: true
+  vars:
+    spark_master_hostname: "{{ groups['spark_master'][0] }}"
+    spark_service_desc: "Worker"
+    spark_exec_start: "/opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://{{ spark_master_hostname }}:7077 --cores 2 --memory 2g --webui-port 8081"
+  tasks:
+    - name: Install spark-worker systemd unit
+      ansible.builtin.template:
+        src: templates/spark-service.service.j2
+        dest: /etc/systemd/system/spark-worker.service
+        mode: "0644"
+      register: worker_unit
+
+    - name: Reload systemd on Worker
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: worker_unit.changed
+
+    - name: Enable and start spark-worker
+      ansible.builtin.service:
+        name: spark-worker
+        state: started
+        enabled: true
+
+- name: Verify Spark Worker registration on Master
+  hosts: spark_master
+  become: true
+  tasks:
+    - name: Wait for at least 1 alive worker in Spark Master JSON API
+      ansible.builtin.uri:
+        url: "http://{{ ansible_host }}:8080/json/"
+        return_content: true
+      register: master_json
+      retries: 15
+      delay: 2
+      until: (master_json.json.aliveworkers | default(0)) >= 1

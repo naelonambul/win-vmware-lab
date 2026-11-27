@@ -1,0 +1,5 @@
+export JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64
+export SPARK_MASTER_HOST={{ spark_master_hostname }}
+export SPARK_MASTER_PORT=7077
+export SPARK_WORKER_CORES={{ spark_worker_cores | default(2) }}
+export SPARK_WORKER_MEMORY={{ spark_worker_memory | default('2g') }}
