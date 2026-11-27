@@ -1,0 +1,150 @@
+---
+- name: Install PostgreSQL 16 on Primary and Standby
+  hosts: pg_primary:pg_standby
+  become: true
+  tasks:
+    - name: Install postgresql package
+      ansible.builtin.apt:
+        name: postgresql
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Deploy replication configuration drop-in
+      ansible.builtin.template:
+        src: templates/60-replication.conf.j2
+        dest: /etc/postgresql/16/main/conf.d/60-replication.conf
+        owner: postgres
+        group: postgres
+        mode: "0644"
+      notify: Restart postgresql
+
+  handlers:
+    - name: Restart postgresql
+      ansible.builtin.service:
+        name: postgresql
+        state: restarted
+
+- name: Configure PostgreSQL 16 Primary
+  hosts: pg_primary
+  become: true
+  vars:
+    pg_repl_user: repl
+    pg_repl_password: lab_pg_repl_pass_change_me
+    pg_repl_cidr: "192.168.0.0/24"
+    pg_repl_slot: standby_slot
+  tasks:
+    - name: Allow replication connections in pg_hba.conf
+      ansible.builtin.lineinfile:
+        path: /etc/postgresql/16/main/pg_hba.conf
+        regexp: '^host\s+replication\s+{{ pg_repl_user }}\s+'
+        line: "host replication {{ pg_repl_user }} {{ pg_repl_cidr }} scram-sha-256"
+        owner: postgres
+        group: postgres
+        mode: "0640"
+      notify: Reload postgresql
+
+    - name: Ensure postgresql is started and enabled on Primary
+      ansible.builtin.service:
+        name: postgresql
+        state: started
+        enabled: true
+
+    - name: Flush handlers before SQL setup
+      ansible.builtin.meta: flush_handlers
+
+    - name: Check if replication role exists
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='{{ pg_repl_user }}';"
+      register: pg_role_exists
+      changed_when: false
+
+    - name: Create replication role
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -c "CREATE ROLE {{ pg_repl_user }} WITH REPLICATION LOGIN PASSWORD '{{ pg_repl_password }}';"
+      when: pg_role_exists.stdout | trim != '1'
+
+    - name: Check if physical replication slot exists
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -tAc "SELECT 1 FROM pg_replication_slots WHERE slot_name='{{ pg_repl_slot }}';"
+      register: pg_slot_exists
+      changed_when: false
+
+    - name: Create physical replication slot
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -c "SELECT pg_create_physical_replication_slot('{{ pg_repl_slot }}');"
+      when: pg_slot_exists.stdout | trim != '1'
+
+    - name: Check if lab_repl_test database exists
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='lab_repl_test';"
+      register: pg_db_exists
+      changed_when: false
+
+    - name: Create lab_repl_test database and markers table
+      ansible.builtin.shell: |
+        set -eu
+        sudo -u postgres psql -c "CREATE DATABASE lab_repl_test;"
+        sudo -u postgres psql -d lab_repl_test -c "CREATE TABLE markers (id INT PRIMARY KEY, label TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT now());"
+      when: pg_db_exists.stdout | trim != '1'
+
+  handlers:
+    - name: Reload postgresql
+      ansible.builtin.service:
+        name: postgresql
+        state: reloaded
+
+- name: Seed and start PostgreSQL 16 Standby
+  hosts: pg_standby
+  become: true
+  vars:
+    pg_repl_user: repl
+    pg_repl_password: lab_pg_repl_pass_change_me
+    pg_repl_slot: standby_slot
+    pg_primary_ip: "{{ hostvars[groups['pg_primary'][0]]['ansible_host'] }}"
+  tasks:
+    - name: Check if standby.signal already exists (irreversible seed guard)
+      ansible.builtin.stat:
+        path: /var/lib/postgresql/16/main/standby.signal
+      register: standby_signal
+
+    - name: Stop postgresql on Standby before pg_basebackup
+      ansible.builtin.service:
+        name: postgresql
+        state: stopped
+      when: not standby_signal.stat.exists
+
+    - name: Clean Standby data directory and seed via pg_basebackup
+      ansible.builtin.shell: |
+        set -eu
+        rm -rf /var/lib/postgresql/16/main/*
+        PGPASSWORD="{{ pg_repl_password }}" sudo -E -u postgres pg_basebackup -h {{ pg_primary_ip }} -U {{ pg_repl_user }} -D /var/lib/postgresql/16/main -Fp -Xs -R -S {{ pg_repl_slot }}
+      when: not standby_signal.stat.exists
+
+    - name: Ensure postgresql is started and enabled on Standby
+      ansible.builtin.service:
+        name: postgresql
+        state: started
+        enabled: true
+
+    - name: Verify Standby is in recovery mode
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -tAc "SELECT pg_is_in_recovery();"
+      register: pg_recovery
+      changed_when: false
+      retries: 10
+      delay: 2
+      until: pg_recovery.stdout | trim == 't'
+
+- name: Verify streaming replication on Primary
+  hosts: pg_primary
+  become: true
+  tasks:
+    - name: Wait for Standby to reach streaming state in pg_stat_replication
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -tAc "SELECT state FROM pg_stat_replication LIMIT 1;"
+      register: pg_stream_state
+      changed_when: false
+      retries: 10
+      delay: 2
+      until: pg_stream_state.stdout | trim == 'streaming'
