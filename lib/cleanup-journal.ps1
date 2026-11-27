@@ -75,6 +75,10 @@ function Complete-LabCleanup {
             })
             if ($afterDelete.Count) { Throw-LabError runtime_error 'A deleted VM is still registered.' 'Check vmrest and retry lab cleanup.' }
         }
+        $directory = [IO.Path]::GetDirectoryName($vm.path)
+        if ([IO.Directory]::Exists($directory) -and -not [IO.Directory]::Exists((Join-Path $directory '.lab-guest'))) {
+            Throw-LabError config_error "Clone directory '$directory' is missing its .lab-guest marker." 'Inspect the directory manually before retrying cleanup.'
+        }
         $Envelope.changed = $true
         $null = Remove-LabVmDirectory $vm.path
         $null = Remove-LabKnownHosts $Config $vm.name

@@ -4,7 +4,7 @@ terraform {
   required_providers {
     vmworkstation = {
       source  = "elsudano/vmworkstation"
-      version = "~> 1.1"
+      version = "= 1.1.6"
     }
   }
 }

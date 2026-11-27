@@ -70,13 +70,13 @@ function Invoke-LabUp {
     try {
         $variables = Get-LabTerraformVariables $Config $vms $bases $states @()
         $plan = Invoke-LabUpTerraformPlan $Config $credentials $variables $scratch
-        $offlineReplacements = @($plan.summary.replace | Where-Object { $states[$_] -and $states[$_] -ne 'off' })
-        if ($offlineReplacements.Count) {
-            foreach ($name in $offlineReplacements) { $states[$name] = 'off' }
-            $plan = Invoke-LabUpTerraformPlan $Config $credentials $variables $scratch
-        }
         $Envelope.data.plan = $plan.summary
         $Envelope.data.power_on = @($selected | Where-Object { $live[$_] -ne 'poweredOn' -or $_ -in $plan.summary.replace })
+        foreach ($name in $plan.summary.replace) {
+            if ($live[$name] -in 'poweredOn', 'suspended', 'paused') {
+                Throw-LabError config_change_requires_off "Replacing $name requires it to be powered off." 'Shut down the affected VM cleanly before retrying.'
+            }
+        }
         foreach ($change in $plan.document.resource_changes) {
             $action = $change.change.actions -join ','
             if ($action -eq 'no-op') { continue }
@@ -95,7 +95,7 @@ function Invoke-LabUp {
         if (($plan.summary.delete.Count -or $plan.summary.replace.Count) -and -not $Options.allow_destroy) {
             Throw-LabError plan_destroy_refused 'The plan would delete or replace a workload VM.' 'Review the plan, then use --allow-destroy to approve the change.'
         }
-        if ($Options.dry_run) { return $null }
+        if ($Options.dry_run) { return }
         foreach ($name in $live.psbase.Keys) {
             if ((Get-LabVmrestPower $Config.vmrest_url $credentials $managed[$name].id) -ne $live[$name]) {
                 Throw-LabError vm_power_unknown "Power changed during planning for $name." 'Inspect live state and rerun the command.'
@@ -179,5 +179,4 @@ function Invoke-LabUp {
             }
         }
     } finally { [IO.Directory]::Delete($scratch, $true) }
-    return $null
 }

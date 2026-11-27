@@ -1,6 +1,9 @@
 function Invoke-LabReadinessChecks {
-    param($Envelope, $Config, [object[]]$Rows, [switch]$CollectOnly)
-    $results = @(foreach ($row in $Rows) { Test-LabGuestReady $Config $row.name $row.ip })
+    param($Envelope, $Config, [object[]]$Rows, [switch]$CollectOnly, [string[]]$NonRunningNames)
+    $results = @(
+        foreach ($row in $Rows) { Test-LabGuestReady $Config $row.name $row.ip }
+        foreach ($name in $NonRunningNames) { @{ name = $name; ready = $false; reason = 'vm_not_running'; ip = $null } }
+    )
     $Envelope.data.vms = $results
     if (-not $CollectOnly -and @($results | Where-Object { -not $_.ready }).Count) {
         Throw-LabError guest_not_ready 'One or more guests are not ready.' 'Review the per-VM results and inspect guest networking, host keys, cloud-init, and sudo.'
@@ -86,9 +89,14 @@ function Invoke-LabLocalChecks {
         $rows = Get-LabRunningWorkloads $Envelope $Config $credentials $managed $names
     }
     $running = @($rows | ForEach-Object { $_.name })
+    $nonRunning = @($names | Where-Object { $_ -notin $running })
     $Envelope.data.vms = @()
-    $Envelope.data.skipped = @($names | Where-Object { $_ -notin $running })
-    Invoke-LabReadinessChecks $Envelope $Config $rows -CollectOnly:$CollectOnly
+    $Envelope.data.skipped = @()
+    if (-not $Options.names.Count) {
+        $Envelope.data.skipped = $nonRunning
+        $nonRunning = @()
+    }
+    Invoke-LabReadinessChecks $Envelope $Config $rows -CollectOnly:$CollectOnly -NonRunningNames $nonRunning
 }
 
 function Invoke-LabCheck {

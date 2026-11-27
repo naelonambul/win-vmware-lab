@@ -9,6 +9,13 @@ description: Sets up and operates one or more Windows-native headless VMware Wor
 
 Host name, Windows user, repository path, LAN subnet, and VM set differ on every machine. Discover them fresh on each host; never reuse values from examples or earlier sessions.
 
+## 0. Reference Guides
+
+- **Preparing a new Windows PC** (OpenSSH Server, `administrators_authorized_keys`, `vmrest` S4U boot task, secrets ACL, Terraform 1.10+, acceptance checklist) → Read [reference/install-new-pc.md](reference/install-new-pc.md) before changing anything.
+- **Inspecting VMware Bridged networks** (`VMnet0` Automatic vs Explicit `VMnet=0`, read-only fallback, offline VMX repair) → Read [reference/network.md](reference/network.md).
+- **Deploying multi-laptop distributed clusters** (MariaDB, Hadoop, Spark, runbooks under `docs/runbooks/`) → Read [reference/distributed-systems.md](reference/distributed-systems.md).
+- **Troubleshooting failures** (SSH ACL, `vmrest` 401/500, `secrets_acl_broad`, PCIe `vmxnet3`, `cloud-init`, cleanup) → Read [reference/pitfalls.md](reference/pitfalls.md).
+
 ## 1. CLI Contract & Error Recovery
 
 Every `.\lab.cmd` command emits **exactly one JSON object on stdout**; logs and tool output go to **stderr**. Run `.\lab.cmd describe --json` for the live command/error reference. Always inspect `ok`, `changed`, `warnings`, `error.code`, and `error.hint`.
@@ -16,8 +23,8 @@ Every `.\lab.cmd` command emits **exactly one JSON object on stdout**; logs and 
 | Exit | Error code | Next action |
 |---|---|---|
 | `0` | `null` | Success (for `status`, also inspect `data.vms` and `warnings`). |
-| `1` | `guest_not_ready` | Inspect per-VM/per-peer `reason` (`ip_unresolved`, `ssh_failed`, `cloud_init_failed`, `sudo_failed`, `tcp_unreachable`, `host_key_verification_failed`); no blind retry. |
-| `1` | `runtime_error` (130/143 interrupted) | Read stderr and run `.\lab.cmd status`; ask the user before recovering partial mutations. |
+| `1` | `guest_not_ready` | Inspect per-VM/per-peer `reason` (`vm_not_running`, `ip_unresolved`, `ssh_failed`, `cloud_init_failed`, `sudo_failed`, `readiness_timeout`, `tcp_unreachable`, `host_key_verification_failed`; `down` may also return `guest_not_ready` without per-target reasons); no blind retry. |
+| `1` | `runtime_error` (130 interrupted) | Read stderr and run `.\lab.cmd status`; ask the user before recovering partial mutations. |
 | `2` | `usage_error`, `config_error`, `unknown_vm` | Fix arguments, `lab.json`, or `vms.tfvars.json`; ask the user if ambiguous. |
 | `3` | `secrets_missing`, `vmrest_auth`, `needs_user` | Never read/print secrets. Ask the user to run `.\lab.cmd account` in an interactive terminal or run elevated `windows\setup.cmd`. |
 | `4` | `lock_held`, `vmrest_unreachable` | Never delete `.lab.lock`; wait and retry. For unreachable `vmrest`, check the boot task/process (`windows\setup.cmd Status`) before retrying. |
@@ -55,7 +62,7 @@ When deploying any distributed system across one or more Windows laptops (e.g., 
 .\lab.cmd up <vm>... [--allow-destroy] [--dry-run] # start selected role(s) only
 .\lab.cmd up --all [--allow-destroy] [--dry-run]   # start all declared VMs
 .\lab.cmd check [<vm>...]                          # verify local VM SSH, cloud-init, sudo
-.\lab.cmd check --peer <ip:port>... [--wait <sec>] # verify remote host peer ports on Bridged LAN
+.\lab.cmd check --peer <ip:port>[,<ip:port>...] [--wait <sec>] # verify remote host peer ports on Bridged LAN (or repeat --peer)
 .\lab.cmd inventory --format ansible               # powered-on VM inventory + groups
 .\lab.cmd configure [PLAYBOOK] [options]           # run ansible-playbook via lab-controller
 .\lab.cmd down (<vm>... | --all) [--hard] [--dry-run]

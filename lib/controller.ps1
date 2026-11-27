@@ -138,9 +138,13 @@ function Invoke-LabControllerAnsible {
     $controllerName = $Controller.name
     $created = $false
     try {
-        $mkdir = Invoke-LabSsh $Config $controllerName $ip "umask 077; mkdir -- $remote"
+        $mkdir = Invoke-LabSsh $Config $controllerName $ip "cd /home/lab && rm -rf -- .lab-run-* && umask 077 && mkdir -p -- $remote/project"
         if ($mkdir.exit_code -ne 0) { Throw-LabError guest_not_ready 'Could not create the controller run directory.' 'Check controller SSH and available disk space.' }
         $created = $true
+        $project = [IO.Path]::GetDirectoryName($Playbook)
+        $archive = Join-Path $local 'project.tar'
+        $scratchName = [IO.Path]::GetFileName($local)
+        $null = Invoke-LabTool (Get-LabExecutable 'tar.exe') @('-cf', $archive, '--exclude=.git', "--exclude=$scratchName", '-C', $project, '.')
         $inventory = ConvertTo-LabAnsibleInventory $Hosts "/home/lab/$remote/id_ed25519" "/home/lab/$remote/known_hosts"
         # An executable inventory emits the hostvars from the generated JSON.
         Write-LabUtf8File (Join-Path $local 'inventory.sh') "#!/bin/sh`nset -e`ncd /home/lab/$remote `ncat inventory.json`n"
@@ -148,19 +152,20 @@ function Invoke-LabControllerAnsible {
         foreach ($file in 'id_ed25519', 'known_hosts') {
             [IO.File]::Copy((Join-Path $Config.private_dir $file), (Join-Path $local $file))
         }
-        [IO.File]::Copy($Playbook, (Join-Path $local 'playbook.yml'))
         $destination = $ip
         if ($ip.Contains(':')) { $destination = "[$ip]" }
         $optionsForScp = @(Get-LabSshOptions $Config $controllerName)
-        $paths = @('id_ed25519', 'known_hosts', 'inventory.json', 'inventory.sh', 'playbook.yml' |
+        $paths = @('id_ed25519', 'known_hosts', 'inventory.json', 'inventory.sh', 'project.tar' |
             ForEach-Object { Join-Path $local $_ })
-        $copy = Invoke-LabProcess (Get-LabExecutable 'scp.exe') ($optionsForScp + @('-B') + $paths + @("lab@${destination}:$remote/"))
+        $copy = Invoke-LabProcess (Get-LabExecutable 'scp.exe') ($optionsForScp + @('-B') + $paths + @("lab@${destination}:/home/lab/$remote/"))
         if ($copy.exit_code -ne 0) { Throw-LabError runtime_error 'Could not transfer the Ansible run files.' 'Check controller SSH, SCP, and disk space.' }
 
         $arguments = ($Options | ForEach-Object { ConvertTo-LabShellArgument $_ }) -join ' '
-        $run = "set -e; cd $remote; chmod 600 id_ed25519 known_hosts; chmod 700 inventory.sh; " +
+        $playbookPath = ConvertTo-LabShellArgument "/home/lab/$remote/project/$([IO.Path]::GetFileName($Playbook))"
+        $run = "set -e; cd /home/lab/$remote; chmod 600 id_ed25519 known_hosts; chmod 700 inventory.sh; " +
+            'tar -xf project.tar -C project; cd project; ' +
             "ANSIBLE_HOST_KEY_CHECKING=True ANSIBLE_NOCOLOR=1 ANSIBLE_STDOUT_CALLBACK=default ANSIBLE_TIMEOUT=60 " +
-            "ansible-playbook -i ./inventory.sh ./playbook.yml $arguments"
+            "ansible-playbook -i ../inventory.sh $playbookPath $arguments"
         $result = Invoke-LabSsh $Config $controllerName $ip $run -TimeoutSeconds 1800
         $stats = @{}
         $recap = $false
@@ -179,7 +184,7 @@ function Invoke-LabControllerAnsible {
     } finally {
         try {
             if ($created) {
-                $removed = Invoke-LabSsh $Config $controllerName $ip "rm -rf -- $remote"
+                $removed = Invoke-LabSsh $Config $controllerName $ip "rm -rf -- /home/lab/$remote"
                 if ($removed.exit_code -ne 0) {
                     Throw-LabError runtime_error 'The controller run directory could not be removed.' "Remove $remote from the controller after restoring SSH."
                 }

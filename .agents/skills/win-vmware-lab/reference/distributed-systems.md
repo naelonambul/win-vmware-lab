@@ -12,7 +12,7 @@ Before creating playbooks, booting services, or running cluster initialization:
    - **Irreversible initialization guards**: Identify one-time operations (e.g., `hdfs namenode -format`, Galera initial bootstrap `--wsrep-new-cluster`, replication slot/user bootstrap) and guard them with idempotent sentinel checks so re-running a playbook never wipes data or splits the cluster.
    - **Full shutdown order**: Which role must stop first (typically clients/load-balancers → workers/replicas → primary/quorum) and which node must stop last (e.g., last-stopped node for safe Galera recovery)?
    - **Restart order**: Document how a full cluster restart differs from initial bootstrap.
-   - **Readiness verification**: Exact TCP ports and service-level queries (e.g., `SHOW STATUS LIKE 'wsrep_cluster_size'`, `hdfs dfsadmin -report`, Spark master REST/port `7077`).
+   - **Readiness verification**: Exact TCP ports and service-level queries (e.g., `SHOW STATUS LIKE 'wsrep_cluster_size'`, `hdfs dfsadmin -report`, Spark master RPC port `7077` / REST `6066` if enabled).
 3. Write the findings into **`docs/runbooks/<system>.md`** using `docs/runbooks/TEMPLATE.md` before executing any cluster startup.
 
 ## 2. Multi-Laptop Bridged LAN Topology
@@ -24,14 +24,14 @@ Before creating playbooks, booting services, or running cluster initialization:
 ## 3. Cross-Host Execution Pattern
 
 1. **Offline preparation on all hosts**:
-   - Run `.\lab.cmd up` (without `--all`) on every laptop so all clones are created, bootstrapped with pinned SSH host keys and static Bridged IPs, and left `poweredOff`.
+   - Run `.\lab.cmd up` (without `--all`) on every laptop so newly created clones are bootstrapped with pinned SSH host keys and static Bridged IPs and left `poweredOff` (existing VMs retain their live power state).
 2. **Follow the documented runbook order (`docs/runbooks/<system>.md`)**:
-   - Start the first role(s) on their host(s): `.\lab.cmd up <vm>...`
+   - Start each role group in separate invocations (`.\lab.cmd up <vm>...`) in the runbook's verified order (VM name lists are sorted internally).
    - Wait for local readiness: `.\lab.cmd check <vm>...`
    - From dependent laptop(s), verify remote peer readiness over the Bridged LAN before booting or configuring dependent roles:
      ```powershell
      .\lab.cmd check --peer 192.168.0.50:22,192.168.0.50:3306 --wait 120
      ```
    - Configure via `.\lab.cmd configure <playbook> [options]` and run the runbook's readiness queries.
-3. **Graceful shutdown in documented reverse order**:
-   - Stop application services cleanly first, then run `.\lab.cmd down <vm>...` in the documented shutdown order. Never use `--hard` on stateful cluster nodes without explicit user approval.
+3. **Graceful shutdown in the runbook's verified order**:
+   - Stop application services cleanly first, then run separate `.\lab.cmd down <vm>...` calls in the runbook's documented shutdown order. Never use `--hard` on stateful cluster nodes without explicit user approval.

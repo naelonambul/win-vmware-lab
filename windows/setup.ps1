@@ -334,6 +334,10 @@ function Invoke-SetupRemove {
     }
     if ($rule) {
         $Envelope.changed = $true
+        $stock = Get-SetupFirewallRule $stockFirewallName
+        if ($stock -and $stock.Enabled -eq 'False') {
+            $null = Enable-NetFirewallRule -InputObject $stock
+        }
         $null = Remove-NetFirewallRule -InputObject $rule
     }
     $Envelope.data = @{ task_removed = [bool]$task; firewall_rule_removed = [bool]$rule }
