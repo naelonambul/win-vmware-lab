@@ -23,6 +23,12 @@ function Get-LabImageCatalog {
             modules_sha256 = 'c51b2181df065f85601a441fe9567831246ee206f9e2781d379657d2b5be500c'
             algorithm = 'SHA256'; guest_os = 'oraclelinux8-64'; format = 'vmdk'; firmware = 'bios'
         }
+        'oraclelinux-9' = @{
+            url = 'https://yum.oracle.com/templates/OracleLinux/OL9/u8/x86_64/OL9U8_x86_64-aws-b294.vmdk'
+            checksum_url = 'https://yum.oracle.com/oracle-linux-templates.html'
+            sha256 = '803f0554c4b5308404e522deb3e1d607f8390c265333c426773bca7c1ea8a07d'
+            algorithm = 'SHA256'; guest_os = 'oraclelinux9-64'; format = 'vmdk'; firmware = 'bios'
+        }
     }
 }
 

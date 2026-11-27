@@ -42,9 +42,10 @@ function Initialize-LabClone {
         $hasher = [Security.Cryptography.SHA256]::Create()
         try { $digest = [BitConverter]::ToString($hasher.ComputeHash([Text.Encoding]::UTF8.GetBytes($instance))).Replace('-', '').ToLowerInvariant() }
         finally { $hasher.Dispose() }
+        $ifaceName = if ($Vm.image -like 'oraclelinux-*') { 'eth0' } else { 'labnic' }
         $null = Write-LabCloudInit -Directory $source -Name $Vm.name -InstanceId "lab-$digest" -PublicKey $public `
             -HostPrivateKey (Read-LabUtf8File $hostKey) -HostPublicKey $hostPublic -Ip $Vm.ip -Gateway $Vm.gateway `
-            -Dns $Vm.dns -InstallAnsible:$InstallAnsible -OracleModules:$oracle
+            -Dns $Vm.dns -InstallAnsible:$InstallAnsible -OracleModules:$oracle -InterfaceName $ifaceName
 
         $updates = Get-LabCloneNetworkEntries $Vm.network
         $updates['ide1:0.present'] = 'TRUE'

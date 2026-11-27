@@ -60,7 +60,7 @@
 
 ### D3. 게스트 이미지 및 부트스트랩 파이프라인 — **확정: Linux Cloud Image + `cloud-init`**
 
-- **대상 이미지**: `ubuntu-24.04`, `ubuntu-22.04`, `debian-13`, `oraclelinux-8` 등 공식 Linux Cloud Image.
+- **대상 이미지**: `ubuntu-24.04`, `ubuntu-22.04`, `debian-13`, `oraclelinux-8`, `oraclelinux-9` 등 공식 Linux Cloud Image.
 - **베이스 준비**: 공식 이미지 다운로드 + 체크섬 검증 → VMDK 변환 → 미부팅 Base VM 생성.
 - **클론 부트스트랩**: 클론 시 NoCloud `seed.iso` (`user-data`, `meta-data`, `network-config`) 생성·마운트 → 고정 계정(`lab`), SSH 공개키, 사전 생성된 SSH 호스트 키 주입(`StrictHostKeyChecking=yes`).
 - `lab-controller` VM도 동일한 Linux 베이스 파이프라인으로 생성한다.
@@ -139,8 +139,8 @@ Windows 호스트 설정은 `windows/setup.cmd` (내부적으로 `setup.ps1` 실
 
 | 필드 | 설명 |
 |---|---|
-| `id` | 이미지 식별자 (예: `ubuntu-24.04`, `ubuntu-22.04`, `debian-13`, `oraclelinux-8`) |
-| `guest_os` | VMware VMX `guestOS` 값 (예: `ubuntu-64`, `debian12-64`, `oraclelinux8-64`) |
+| `id` | 이미지 식별자 (예: `ubuntu-24.04`, `ubuntu-22.04`, `debian-13`, `oraclelinux-8`, `oraclelinux-9`) |
+| `guest_os` | VMware VMX `guestOS` 값 (예: `ubuntu-64`, `debian12-64`, `oraclelinux8-64`, `oraclelinux9-64`) |
 | `guest_user` | 기본 랩 계정 (`lab`, SSH 공개키 + 비밀번호 없는 sudo) |
 | `readiness_check` | SSH 접속 + `cloud-init status --wait` 완료 확인 |
 

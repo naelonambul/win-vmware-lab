@@ -1,7 +1,8 @@
 function Write-LabCloudInit {
     param([string]$Directory, [string]$Name, [string]$InstanceId, [string]$PublicKey,
         [string]$HostPrivateKey, [string]$HostPublicKey, [string]$Ip, [string]$Gateway,
-        [string[]]$Dns, [string]$Mac, [switch]$InstallAnsible, [switch]$OracleModules)
+        [string[]]$Dns, [string]$Mac, [switch]$InstallAnsible, [switch]$OracleModules,
+        [string]$InterfaceName = 'labnic')
 
     $privateLines = ($HostPrivateKey.Trim() -split '\r?\n' | ForEach-Object { '    ' + $_ }) -join "`n"
     # JSON strings and arrays are valid scalars and flow collections in YAML.
@@ -49,7 +50,7 @@ bootcmd:
     }
     $match = 'name: "e*"'
     if ($Mac) { $match = "macaddress: $(ConvertTo-LabJson -Value $Mac.ToLowerInvariant())" }
-    $ifaceName = if ($OracleModules) { 'eth0' } else { 'labnic' }
+    $ifaceName = if ($OracleModules -and $InterfaceName -eq 'labnic') { 'eth0' } else { $InterfaceName }
     $network = "version: 2`nethernets:`n  ${ifaceName}:`n    match:`n      $match`n"
     if ($Ip) {
         $network += "    dhcp4: false`n    dhcp6: false`n    addresses: $(ConvertTo-LabJson -Value @($Ip))`n"

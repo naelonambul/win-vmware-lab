@@ -17,7 +17,7 @@ Follow this order on a new Windows PC:
 3. **OpenSSH Server, firewall, `vmrest` boot task, AC power (`.\windows\setup.cmd Install`, elevated)** — `setup.cmd` wraps `setup.ps1` with `-ExecutionPolicy Bypass` for that run only.
 4. **`vmrest` account (`vmrest.exe -C` + `.\lab.cmd account`)** — keep the API credentials in the restricted secrets file (or run `.\lab.cmd account --lock` if `secrets_acl_broad` warns).
 5. **Terraform (`1.10+`)** — install into Machine `PATH`.
-6. **Base VM & `lab-controller` (`.\lab.cmd setup`)** — supported images: `ubuntu-24.04` (default, OVA + SHA256), `ubuntu-22.04` (OVA + SHA256), `debian-13` (tar.xz + SHA512 over HTTPS, unsigned), `oraclelinux-8` (pinned SHA256 VMDK + `kernel-uek-modules` RPM for `vmxnet3`). Guests only need `cloud-init`, SSH, `sudo`, and `python3` (fixed user `lab`; VMware Tools optional).
+6. **Base VM & `lab-controller` (`.\lab.cmd setup`)** — supported images: `ubuntu-24.04` (default, OVA + SHA256), `ubuntu-22.04` (OVA + SHA256), `debian-13` (tar.xz + SHA512 over HTTPS, unsigned), `oraclelinux-8` (pinned SHA256 VMDK + `kernel-uek-modules` RPM for `vmxnet3`), `oraclelinux-9` (pinned SHA256 VMDK with built-in UEK R8 `vmxnet3`). Guests only need `cloud-init`, SSH, `sudo`, and `python3` (fixed user `lab`; VMware Tools optional).
 
 ---
 
