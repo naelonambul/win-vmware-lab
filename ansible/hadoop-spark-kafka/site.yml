@@ -1,0 +1,298 @@
+---
+- name: Install and configure Apache Hadoop 3.4.1 on Master and Worker
+  hosts: hsk_master:hsk_worker
+  become: true
+  vars:
+    hadoop_version: "3.4.1"
+    hadoop_tarball: "hadoop-{{ hadoop_version }}-lean.tar.gz"
+    hadoop_url: "https://dlcdn.apache.org/hadoop/common/hadoop-{{ hadoop_version }}/{{ hadoop_tarball }}"
+    hadoop_master_hostname: "{{ groups['hsk_master'][0] }}"
+    java_home: "/usr/lib/jvm/java-11-openjdk-amd64"
+    yarn_nm_memory_mb: 6144
+    yarn_nm_vcores: 4
+  tasks:
+    - name: Populate /etc/hosts for HSK cluster nodes
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        regexp: "\\s{{ item }}$"
+        line: "{{ hostvars[item]['ansible_host'] }} {{ item }}"
+      loop: "{{ groups['hsk_master'] + groups['hsk_worker'] }}"
+
+    - name: Install OpenJDK 11 and curl
+      ansible.builtin.apt:
+        name:
+          - openjdk-11-jdk-headless
+          - curl
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create hadoop system user
+      ansible.builtin.user:
+        name: hadoop
+        system: true
+        create_home: true
+        home: /var/lib/hadoop
+        shell: /bin/bash
+
+    - name: Download Hadoop lean tarball
+      ansible.builtin.get_url:
+        url: "{{ hadoop_url }}"
+        dest: "/tmp/{{ hadoop_tarball }}"
+        mode: "0644"
+        timeout: 180
+
+    - name: Extract Hadoop tarball to /opt
+      ansible.builtin.unarchive:
+        src: "/tmp/{{ hadoop_tarball }}"
+        dest: /opt
+        remote_src: true
+        creates: "/opt/hadoop-{{ hadoop_version }}/bin/hdfs"
+        owner: hadoop
+        group: hadoop
+
+    - name: Create /opt/hadoop symlink
+      ansible.builtin.file:
+        src: "/opt/hadoop-{{ hadoop_version }}"
+        dest: /opt/hadoop
+        state: link
+        owner: hadoop
+        group: hadoop
+
+    - name: Create HDFS data and log directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: hadoop
+        group: hadoop
+      loop:
+        - /data/hdfs/namenode
+        - /data/hdfs/datanode
+        - "/opt/hadoop-{{ hadoop_version }}/logs"
+
+    - name: Set JAVA_HOME in hadoop-env.sh
+      ansible.builtin.lineinfile:
+        path: /opt/hadoop/etc/hadoop/hadoop-env.sh
+        regexp: '^#?\s*export JAVA_HOME='
+        line: "export JAVA_HOME={{ java_home }}"
+
+    - name: Deploy Hadoop XML configuration files
+      ansible.builtin.template:
+        src: "templates/{{ item }}.j2"
+        dest: "/opt/hadoop/etc/hadoop/{{ item }}"
+        owner: hadoop
+        group: hadoop
+        mode: "0644"
+      loop:
+        - core-site.xml
+        - hdfs-site.xml
+        - yarn-site.xml
+        - mapred-site.xml
+
+- name: Configure Master (HDFS NameNode, YARN ResourceManager, Spark 3.5.5, Kafka 4.0.0)
+  hosts: hsk_master
+  become: true
+  vars:
+    spark_version: "3.5.10"
+    spark_tarball: "spark-{{ spark_version }}-bin-hadoop3.tgz"
+    spark_url: "https://dlcdn.apache.org/spark/spark-{{ spark_version }}/{{ spark_tarball }}"
+    kafka_version: "4.1.2"
+    kafka_scala: "2.13"
+    kafka_tarball: "kafka_{{ kafka_scala }}-{{ kafka_version }}.tgz"
+    kafka_url: "https://dlcdn.apache.org/kafka/{{ kafka_version }}/{{ kafka_tarball }}"
+    kafka_broker_ip: "{{ ansible_host }}"
+  tasks:
+    - name: Install OpenJDK 17 for Kafka 4.0 on Master
+      ansible.builtin.apt:
+        name: openjdk-17-jdk-headless
+        state: present
+        cache_valid_time: 3600
+
+    - name: Format HDFS NameNode once (guarded by VERSION file)
+      ansible.builtin.command:
+        cmd: sudo -u hadoop env JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64 /opt/hadoop/bin/hdfs namenode -format -nonInteractive
+        creates: /data/hdfs/namenode/current/VERSION
+
+    - name: Install systemd units for NameNode and ResourceManager
+      ansible.builtin.template:
+        src: templates/hadoop-service.service.j2
+        dest: "/etc/systemd/system/{{ item.name }}.service"
+        mode: "0644"
+      loop:
+        - { name: hadoop-namenode, desc: NameNode, cmd: "hdfs namenode" }
+        - { name: hadoop-resourcemanager, desc: ResourceManager, cmd: "yarn resourcemanager" }
+      register: master_units
+
+    - name: Download Spark tarball on Master
+      ansible.builtin.get_url:
+        url: "{{ spark_url }}"
+        dest: "/tmp/{{ spark_tarball }}"
+        mode: "0644"
+        timeout: 180
+
+    - name: Extract Spark tarball to /opt
+      ansible.builtin.unarchive:
+        src: "/tmp/{{ spark_tarball }}"
+        dest: /opt
+        remote_src: true
+        creates: "/opt/spark-{{ spark_version }}-bin-hadoop3/bin/spark-submit"
+        owner: hadoop
+        group: hadoop
+
+    - name: Create /opt/spark symlink
+      ansible.builtin.file:
+        src: "/opt/spark-{{ spark_version }}-bin-hadoop3"
+        dest: /opt/spark
+        state: link
+        owner: hadoop
+        group: hadoop
+
+    - name: Deploy Spark YARN configuration and Kafka-to-HDFS streaming script
+      ansible.builtin.template:
+        src: "templates/{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: hadoop
+        group: hadoop
+        mode: "{{ item.mode }}"
+      loop:
+        - { src: spark-env.sh.j2, dest: /opt/spark/conf/spark-env.sh, mode: "0755" }
+        - { src: spark-defaults.conf.j2, dest: /opt/spark/conf/spark-defaults.conf, mode: "0644" }
+        - { src: lab_kafka_to_hdfs.py.j2, dest: /opt/spark/lab_kafka_to_hdfs.py, mode: "0644" }
+
+    - name: Create kafka system user
+      ansible.builtin.user:
+        name: kafka
+        system: true
+        create_home: true
+        home: /var/lib/kafka
+        shell: /bin/bash
+
+    - name: Download Kafka 4.0.0 tarball
+      ansible.builtin.get_url:
+        url: "{{ kafka_url }}"
+        dest: "/tmp/{{ kafka_tarball }}"
+        mode: "0644"
+        timeout: 180
+
+    - name: Extract Kafka tarball to /opt
+      ansible.builtin.unarchive:
+        src: "/tmp/{{ kafka_tarball }}"
+        dest: /opt
+        remote_src: true
+        creates: "/opt/kafka_{{ kafka_scala }}-{{ kafka_version }}/bin/kafka-server-start.sh"
+        owner: kafka
+        group: kafka
+
+    - name: Create /opt/kafka symlink
+      ansible.builtin.file:
+        src: "/opt/kafka_{{ kafka_scala }}-{{ kafka_version }}"
+        dest: /opt/kafka
+        state: link
+        owner: kafka
+        group: kafka
+
+    - name: Create Kafka log directory
+      ansible.builtin.file:
+        path: /data/kafka-logs
+        state: directory
+        owner: kafka
+        group: kafka
+        mode: "0755"
+
+    - name: Deploy KRaft server.properties
+      ansible.builtin.template:
+        src: templates/kraft-server.properties.j2
+        dest: /opt/kafka/config/kraft-server.properties
+        owner: kafka
+        group: kafka
+        mode: "0644"
+
+    - name: Format KRaft storage directory once (guarded by meta.properties)
+      ansible.builtin.shell: >-
+        CLUSTER_ID=$(JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 /opt/kafka/bin/kafka-storage.sh random-uuid) &&
+        sudo -u kafka env JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+        /opt/kafka/bin/kafka-storage.sh format -t "$CLUSTER_ID" -c /opt/kafka/config/kraft-server.properties
+      args:
+        creates: /data/kafka-logs/meta.properties
+
+    - name: Install kafka systemd unit
+      ansible.builtin.template:
+        src: templates/kafka.service.j2
+        dest: /etc/systemd/system/kafka.service
+        mode: "0644"
+      register: kafka_unit
+
+    - name: Reload systemd on Master
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: master_units.changed or kafka_unit.changed
+
+    - name: Enable and start Master services (NameNode, ResourceManager, Kafka)
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop:
+        - hadoop-namenode
+        - hadoop-resourcemanager
+        - kafka
+
+    - name: Wait for NameNode 9870, ResourceManager 8088, and Kafka 9092
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: "{{ item }}"
+        timeout: 60
+      loop:
+        - 9870
+        - 8088
+        - 9092
+
+- name: Start Worker daemons (DataNode and NodeManager)
+  hosts: hsk_worker
+  become: true
+  tasks:
+    - name: Install systemd units for DataNode and NodeManager
+      ansible.builtin.template:
+        src: templates/hadoop-service.service.j2
+        dest: "/etc/systemd/system/{{ item.name }}.service"
+        mode: "0644"
+      loop:
+        - { name: hadoop-datanode, desc: DataNode, cmd: "hdfs datanode" }
+        - { name: hadoop-nodemanager, desc: NodeManager, cmd: "yarn nodemanager" }
+      register: worker_units
+
+    - name: Reload systemd on Worker
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: worker_units.changed
+
+    - name: Enable and start DataNode and NodeManager
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop:
+        - hadoop-datanode
+        - hadoop-nodemanager
+
+- name: Verify HDFS DataNode and YARN NodeManager registration
+  hosts: hsk_master
+  become: true
+  tasks:
+    - name: Wait for at least 1 live DataNode in HDFS
+      ansible.builtin.command:
+        cmd: sudo -u hadoop env JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64 /opt/hadoop/bin/hdfs dfsadmin -report
+      register: hdfs_report
+      changed_when: false
+      retries: 15
+      delay: 3
+      until: "'Live datanodes (1)' in hdfs_report.stdout"
+
+    - name: Wait for at least 1 running NodeManager in YARN
+      ansible.builtin.command:
+        cmd: sudo -u hadoop env JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64 /opt/hadoop/bin/yarn node -list
+      register: yarn_nodes
+      changed_when: false
+      retries: 15
+      delay: 3
+      until: "'Total Nodes:1' in yarn_nodes.stdout"

@@ -1,0 +1,30 @@
+import sys
+from pyspark.sql import SparkSession
+from pyspark.sql.functions import col
+
+bootstrap = sys.argv[1]
+topic = sys.argv[2]
+out_path = sys.argv[3]
+ckpt_path = sys.argv[4]
+
+spark = SparkSession.builder.appName("LabKafkaToHdfsStreaming").getOrCreate()
+
+df = (
+    spark.readStream.format("kafka")
+    .option("kafka.bootstrap.servers", bootstrap)
+    .option("subscribe", topic)
+    .option("startingOffsets", "earliest")
+    .load()
+    .select(col("value").cast("string").alias("event"), col("offset"))
+)
+
+query = (
+    df.writeStream.format("json")
+    .option("path", out_path)
+    .option("checkpointLocation", ckpt_path)
+    .trigger(availableNow=True)
+    .start()
+)
+
+query.awaitTermination()
+spark.stop()

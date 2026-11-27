@@ -1,0 +1,19 @@
+[Unit]
+Description=Apache Kafka 4.0 (KRaft)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kafka
+Group=kafka
+Environment=JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+Environment=KAFKA_HEAP_OPTS=-Xmx1G -Xms512M
+ExecStart=/opt/kafka/bin/kafka-server-start.sh /opt/kafka/config/kraft-server.properties
+ExecStop=/opt/kafka/bin/kafka-server-stop.sh
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
