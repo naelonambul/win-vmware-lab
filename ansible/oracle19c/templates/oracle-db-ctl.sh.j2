@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export ORACLE_BASE=/opt/oracle
+export ORACLE_HOME=/opt/oracle/product/19c/dbhome_1
+export ORACLE_SID=ORCL
+export PATH="$ORACLE_HOME/bin:$PATH"
+
+ACTION="${1:-start}"
+ROLE="{{ oracle_role }}"
+
+if [ "$ACTION" = "start" ]; then
+  if pgrep -f "ora_pmon_${ORACLE_SID}" >/dev/null 2>&1; then
+    exit 0
+  fi
+  if [ "$ROLE" = "primary" ]; then
+    sqlplus -s / as sysdba <<'EOF'
+WHENEVER SQLERROR EXIT SQL.SQLCODE
+STARTUP;
+EXIT;
+EOF
+  else
+    sqlplus -s / as sysdba <<'EOF'
+WHENEVER SQLERROR EXIT SQL.SQLCODE
+STARTUP MOUNT;
+ALTER DATABASE RECOVER MANAGED STANDBY DATABASE USING CURRENT LOGFILE DISCONNECT FROM SESSION;
+EXIT;
+EOF
+  fi
+elif [ "$ACTION" = "stop" ]; then
+  if [ "$ROLE" = "primary" ]; then
+    sqlplus -s / as sysdba <<'EOF'
+SHUTDOWN IMMEDIATE;
+EXIT;
+EOF
+  else
+    sqlplus -s / as sysdba <<'EOF'
+ALTER DATABASE RECOVER MANAGED STANDBY DATABASE CANCEL;
+SHUTDOWN IMMEDIATE;
+EXIT;
+EOF
+  fi
+fi

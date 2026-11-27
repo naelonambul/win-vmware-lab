@@ -120,7 +120,7 @@ function Invoke-LabSsh {
 function Test-LabGuestReady {
     param($Config, [string]$Name, [string]$Ip, [int]$TimeoutSeconds = 180)
     if (-not $Ip) { return @{ name = $Name; ready = $false; reason = 'ip_unresolved'; ip = $null } }
-    $result = Invoke-LabSsh $Config $Name $Ip 'if ! cloud-init status --wait; then exit 41; fi; if ! sudo -n true; then exit 42; fi' -TimeoutSeconds $TimeoutSeconds
+    $result = Invoke-LabSsh $Config $Name $Ip 'cloud-init status --wait; rc=$?; if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ] && [ ! -f /var/lib/cloud/instance/boot-finished ]; then exit 41; fi; if ! sudo -n true; then exit 42; fi' -TimeoutSeconds $TimeoutSeconds
     $reason = 'ssh_failed'
     switch ($result.exit_code) {
         0 { $reason = $null }

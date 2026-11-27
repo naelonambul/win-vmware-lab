@@ -1,0 +1,19 @@
+ORCL_PRIM =
+  (DESCRIPTION =
+    (ADDRESS = (PROTOCOL = TCP)(HOST = {{ oracle_primary_ip }})(PORT = 1521))
+    (CONNECT_DATA =
+      (SERVER = DEDICATED)
+      (SERVICE_NAME = ORCL_PRIM)
+      (UR = A)
+    )
+  )
+
+ORCL_STBY =
+  (DESCRIPTION =
+    (ADDRESS = (PROTOCOL = TCP)(HOST = {{ oracle_standby_ip }})(PORT = 1521))
+    (CONNECT_DATA =
+      (SERVER = DEDICATED)
+      (SERVICE_NAME = ORCL_STBY)
+      (UR = A)
+    )
+  )

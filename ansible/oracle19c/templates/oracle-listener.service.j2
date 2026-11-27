@@ -1,0 +1,18 @@
+[Unit]
+Description=Oracle 19c Net Listener
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=forking
+User=oracle
+Group=oinstall
+Environment=ORACLE_BASE=/opt/oracle
+Environment=ORACLE_HOME=/opt/oracle/product/19c/dbhome_1
+Environment=ORACLE_SID=ORCL
+ExecStart=/opt/oracle/product/19c/dbhome_1/bin/lsnrctl start
+ExecStop=/opt/oracle/product/19c/dbhome_1/bin/lsnrctl stop
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

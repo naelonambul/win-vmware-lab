@@ -1,0 +1,269 @@
+---
+- name: Prepare Oracle Linux 8 and install Oracle Database 19c EE RPM on Primary and Standby
+  hosts: oracle_primary:oracle_standby
+  become: true
+  vars:
+    oracle_rpm_path: "/tmp/oracle-database-ee-19c-1.0-1.x86_64.rpm"
+    oracle_home: "/opt/oracle/product/19c/dbhome_1"
+    oracle_primary_ip: "{{ hostvars[groups['oracle_primary'][0]]['ansible_host'] }}"
+    oracle_standby_ip: "{{ hostvars[groups['oracle_standby'][0]]['ansible_host'] }}"
+    oracle_role: "{{ 'primary' if 'oracle_primary' in group_names else 'standby' }}"
+    oracle_db_unique_name: "{{ 'ORCL_PRIM' if 'oracle_primary' in group_names else 'ORCL_STBY' }}"
+  tasks:
+    - name: Populate /etc/hosts for Oracle Data Guard nodes
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        regexp: "\\s{{ item }}$"
+        line: "{{ hostvars[item]['ansible_host'] }} {{ item }}"
+      loop: "{{ groups['oracle_primary'] + groups['oracle_standby'] }}"
+
+    - name: Stop and disable firewalld if installed (internal Bridged LAN lab)
+      ansible.builtin.service:
+        name: firewalld
+        state: stopped
+        enabled: false
+      failed_when: false
+
+    - name: Create 2 GB swapfile for Oracle 19c installation
+      ansible.builtin.shell: >-
+        fallocate -l 2G /swapfile &&
+        chmod 600 /swapfile &&
+        mkswap /swapfile &&
+        swapon /swapfile
+      args:
+        creates: /swapfile
+
+    - name: Persist swapfile in /etc/fstab
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        line: "/swapfile none swap defaults 0 0"
+        state: present
+
+    - name: Install oracle-database-preinstall-19c package
+      ansible.builtin.dnf:
+        name: oracle-database-preinstall-19c
+        state: present
+
+    - name: Install Oracle Database 19c EE RPM from staged path
+      ansible.builtin.command:
+        cmd: "dnf localinstall -y {{ oracle_rpm_path }}"
+        creates: "{{ oracle_home }}/bin/sqlplus"
+
+    - name: Create Oracle data, FRA, and adump directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: oracle
+        group: oinstall
+        mode: "0755"
+      loop:
+        - /opt/oracle/oradata/ORCL
+        - /opt/oracle/fast_recovery_area/ORCL
+        - /opt/oracle/admin/ORCL/adump
+
+    - name: Deploy static listener.ora and tnsnames.ora
+      ansible.builtin.template:
+        src: "templates/{{ item }}.j2"
+        dest: "{{ oracle_home }}/network/admin/{{ item }}"
+        owner: oracle
+        group: oinstall
+        mode: "0644"
+      loop:
+        - listener.ora
+        - tnsnames.ora
+
+    - name: Deploy Oracle listener systemd unit and DB control script
+      ansible.builtin.template:
+        src: "templates/{{ item.src }}"
+        dest: "{{ item.dest }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { src: oracle-listener.service.j2, dest: /etc/systemd/system/oracle-listener.service, mode: "0644" }
+        - { src: oracle-db-ctl.sh.j2, dest: /usr/local/bin/oracle-db-ctl.sh, mode: "0755" }
+        - { src: oracle-db.service.j2, dest: /etc/systemd/system/oracle-db.service, mode: "0644" }
+      register: oracle_units
+
+    - name: Reload systemd when Oracle units change
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: oracle_units.changed
+
+    - name: Enable and start Oracle Net Listener
+      ansible.builtin.service:
+        name: oracle-listener
+        state: started
+        enabled: true
+
+    - name: Wait for Oracle Listener port 1521
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: 1521
+        timeout: 60
+
+- name: Create Primary database ORCL and configure Data Guard parameters
+  hosts: oracle_primary
+  become: true
+  vars:
+    oracle_home: "/opt/oracle/product/19c/dbhome_1"
+    oracle_sys_pass: "LabOracle19cPass!"
+  tasks:
+    - name: Create Primary non-CDB database ORCL with DBCA (guarded by system01.dbf)
+      ansible.builtin.shell: |
+        sudo -u oracle env \
+          ORACLE_BASE=/opt/oracle \
+          ORACLE_HOME={{ oracle_home }} \
+          ORACLE_SID=ORCL \
+          CV_ASSUME_DISTID=OEL7.6 \
+          {{ oracle_home }}/bin/dbca -silent -createDatabase \
+            -templateName General_Purpose.dbc \
+            -gdbname ORCL \
+            -sid ORCL \
+            -createAsContainerDatabase false \
+            -characterSet AL32UTF8 \
+            -totalMemory 1536 \
+            -storageType FS \
+            -datafileDestination /opt/oracle/oradata \
+            -recoveryAreaDestination /opt/oracle/fast_recovery_area \
+            -recoveryAreaSize 4096 \
+            -redoLogFileSize 50 \
+            -emConfiguration NONE \
+            -sysPassword '{{ oracle_sys_pass }}' \
+            -systemPassword '{{ oracle_sys_pass }}'
+      args:
+        creates: /opt/oracle/oradata/ORCL/system01.dbf
+
+    - name: Configure Primary for ARCHIVELOG, FORCE LOGGING, SRLs, and Data Guard
+      ansible.builtin.shell: |
+        set -euo pipefail
+        sudo -u oracle env ORACLE_BASE=/opt/oracle ORACLE_HOME={{ oracle_home }} ORACLE_SID=ORCL {{ oracle_home }}/bin/sqlplus -s / as sysdba <<'EOF'
+        SHUTDOWN ABORT;
+        WHENEVER SQLERROR EXIT SQL.SQLCODE
+        STARTUP MOUNT;
+        ALTER SYSTEM SET db_unique_name='ORCL_PRIM' SCOPE=SPFILE;
+        ALTER SYSTEM SET remote_login_passwordfile='EXCLUSIVE' SCOPE=SPFILE;
+        WHENEVER SQLERROR CONTINUE
+        SHUTDOWN IMMEDIATE;
+        WHENEVER SQLERROR EXIT SQL.SQLCODE
+        STARTUP MOUNT;
+        DECLARE
+          v_lm VARCHAR2(16);
+          v_fl VARCHAR2(40);
+        BEGIN
+          SELECT log_mode, force_logging INTO v_lm, v_fl FROM v$database;
+          IF v_lm != 'ARCHIVELOG' THEN
+            EXECUTE IMMEDIATE 'ALTER DATABASE ARCHIVELOG';
+          END IF;
+          IF v_fl = 'NO' THEN
+            EXECUTE IMMEDIATE 'ALTER DATABASE FORCE LOGGING';
+          END IF;
+        END;
+        /
+        ALTER DATABASE OPEN;
+        ALTER SYSTEM SET log_archive_config='DG_CONFIG=(ORCL_PRIM,ORCL_STBY)' SCOPE=BOTH;
+        ALTER SYSTEM SET log_archive_dest_1='LOCATION=USE_DB_RECOVERY_FILE_DEST VALID_FOR=(ALL_LOGFILES,ALL_ROLES) DB_UNIQUE_NAME=ORCL_PRIM' SCOPE=BOTH;
+        ALTER SYSTEM SET log_archive_dest_2='SERVICE=ORCL_STBY ASYNC VALID_FOR=(ONLINE_LOGFILES,PRIMARY_ROLE) DB_UNIQUE_NAME=ORCL_STBY' SCOPE=BOTH;
+        ALTER SYSTEM SET log_archive_dest_state_2='ENABLE' SCOPE=BOTH;
+        ALTER SYSTEM SET fal_server='ORCL_STBY' SCOPE=BOTH;
+        ALTER SYSTEM SET standby_file_management='AUTO' SCOPE=BOTH;
+        ALTER DATABASE ADD STANDBY LOGFILE GROUP 11 '/opt/oracle/oradata/ORCL/srl11.log' SIZE 50M;
+        ALTER DATABASE ADD STANDBY LOGFILE GROUP 12 '/opt/oracle/oradata/ORCL/srl12.log' SIZE 50M;
+        ALTER DATABASE ADD STANDBY LOGFILE GROUP 13 '/opt/oracle/oradata/ORCL/srl13.log' SIZE 50M;
+        ALTER DATABASE ADD STANDBY LOGFILE GROUP 14 '/opt/oracle/oradata/ORCL/srl14.log' SIZE 50M;
+        CREATE TABLE lab_dg_markers (id NUMBER PRIMARY KEY, label VARCHAR2(64));
+        EXIT;
+        EOF
+        touch /opt/oracle/oradata/ORCL/.dg_primary_configured
+      args:
+        creates: /opt/oracle/oradata/ORCL/.dg_primary_configured
+
+    - name: Enable and start oracle-db service on Primary
+      ansible.builtin.service:
+        name: oracle-db
+        state: started
+        enabled: true
+
+- name: Create Physical Standby via RMAN Active Duplication and start MRP0
+  hosts: oracle_standby
+  become: true
+  vars:
+    oracle_home: "/opt/oracle/product/19c/dbhome_1"
+    oracle_sys_pass: "LabOracle19cPass!"
+  tasks:
+    - name: Duplicate Primary to Physical Standby using RMAN Active Duplication
+      ansible.builtin.shell: |
+        set -euo pipefail
+        sudo -u oracle env ORACLE_BASE=/opt/oracle ORACLE_HOME={{ oracle_home }} ORACLE_SID=ORCL \
+          {{ oracle_home }}/bin/orapwd file={{ oracle_home }}/dbs/orapwORCL password='{{ oracle_sys_pass }}' force=y format=12
+        cat <<'PFILE' | sudo -u oracle tee {{ oracle_home }}/dbs/initORCL.ora >/dev/null
+        db_name='ORCL'
+        db_unique_name='ORCL_STBY'
+        sga_target=1536M
+        PFILE
+        sudo -u oracle env ORACLE_BASE=/opt/oracle ORACLE_HOME={{ oracle_home }} ORACLE_SID=ORCL {{ oracle_home }}/bin/sqlplus -s / as sysdba <<'EOF'
+        SHUTDOWN ABORT;
+        STARTUP NOMOUNT PFILE='{{ oracle_home }}/dbs/initORCL.ora';
+        EXIT;
+        EOF
+        sudo -u oracle env ORACLE_BASE=/opt/oracle ORACLE_HOME={{ oracle_home }} ORACLE_SID=ORCL {{ oracle_home }}/bin/rman <<'EOF'
+        CONNECT TARGET sys/{{ oracle_sys_pass }}@ORCL_PRIM
+        CONNECT AUXILIARY sys/{{ oracle_sys_pass }}@ORCL_STBY
+        DUPLICATE TARGET DATABASE
+          FOR STANDBY
+          FROM ACTIVE DATABASE
+          DORECOVER
+          SPFILE
+            SET db_unique_name='ORCL_STBY'
+            SET log_archive_config='DG_CONFIG=(ORCL_PRIM,ORCL_STBY)'
+            SET log_archive_dest_1='LOCATION=USE_DB_RECOVERY_FILE_DEST VALID_FOR=(ALL_LOGFILES,ALL_ROLES) DB_UNIQUE_NAME=ORCL_STBY'
+            SET log_archive_dest_2='SERVICE=ORCL_PRIM ASYNC VALID_FOR=(ONLINE_LOGFILES,PRIMARY_ROLE) DB_UNIQUE_NAME=ORCL_PRIM'
+            SET fal_server='ORCL_PRIM'
+            SET standby_file_management='AUTO'
+          NOFILENAMECHECK;
+        EXIT;
+        EOF
+        sudo -u oracle env ORACLE_BASE=/opt/oracle ORACLE_HOME={{ oracle_home }} ORACLE_SID=ORCL {{ oracle_home }}/bin/sqlplus -s / as sysdba <<'EOF'
+        WHENEVER SQLERROR EXIT SQL.SQLCODE
+        ALTER DATABASE RECOVER MANAGED STANDBY DATABASE USING CURRENT LOGFILE DISCONNECT FROM SESSION;
+        EXIT;
+        EOF
+        touch /opt/oracle/oradata/ORCL/.dg_standby_configured
+      args:
+        creates: /opt/oracle/oradata/ORCL/.dg_standby_configured
+
+    - name: Enable and start oracle-db service on Standby
+      ansible.builtin.service:
+        name: oracle-db
+        state: started
+        enabled: true
+
+    - name: Check if MRP0 managed recovery process is running on Standby
+      ansible.builtin.shell: |
+        sudo -u oracle env ORACLE_BASE=/opt/oracle ORACLE_HOME={{ oracle_home }} ORACLE_SID=ORCL {{ oracle_home }}/bin/sqlplus -s / as sysdba <<'EOF'
+        SET HEADING OFF FEEDBACK OFF
+        SELECT process || ':' || status FROM v$managed_standby WHERE process LIKE 'MRP%';
+        EXIT;
+        EOF
+      register: mrp_check
+      changed_when: false
+
+    - name: Start MRP0 managed recovery process if not running
+      ansible.builtin.shell: |
+        sudo -u oracle env ORACLE_BASE=/opt/oracle ORACLE_HOME={{ oracle_home }} ORACLE_SID=ORCL {{ oracle_home }}/bin/sqlplus -s / as sysdba <<'EOF'
+        WHENEVER SQLERROR EXIT SQL.SQLCODE
+        ALTER DATABASE RECOVER MANAGED STANDBY DATABASE USING CURRENT LOGFILE DISCONNECT FROM SESSION;
+        EXIT;
+        EOF
+      when: "'MRP0:' not in mrp_check.stdout"
+
+    - name: Verify MRP0 managed recovery process is active on Standby
+      ansible.builtin.shell: |
+        sudo -u oracle env ORACLE_BASE=/opt/oracle ORACLE_HOME={{ oracle_home }} ORACLE_SID=ORCL {{ oracle_home }}/bin/sqlplus -s / as sysdba <<'EOF'
+        SET HEADING OFF FEEDBACK OFF
+        SELECT process || ':' || status FROM v$managed_standby WHERE process LIKE 'MRP%';
+        EXIT;
+        EOF
+      register: mrp_status
+      changed_when: false
+      retries: 10
+      delay: 3
+      until: "'MRP0:' in mrp_status.stdout"

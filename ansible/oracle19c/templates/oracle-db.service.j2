@@ -1,0 +1,17 @@
+[Unit]
+Description=Oracle 19c Database Instance ({{ oracle_role }})
+After=oracle-listener.service
+Requires=oracle-listener.service
+
+[Service]
+Type=oneshot
+User=oracle
+Group=oinstall
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/oracle-db-ctl.sh start
+ExecStop=/usr/local/bin/oracle-db-ctl.sh stop
+TimeoutStartSec=300
+TimeoutStopSec=300
+
+[Install]
+WantedBy=multi-user.target
