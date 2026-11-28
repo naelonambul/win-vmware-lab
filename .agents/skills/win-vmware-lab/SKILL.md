@@ -14,7 +14,7 @@ Host name, Windows user, repository path, LAN subnet, and VM set differ on every
 - **Preparing a new Windows PC** (OpenSSH Server, `administrators_authorized_keys`, `vmrest` S4U boot task, secrets ACL, Terraform 1.10+, acceptance checklist) → Read [reference/install-new-pc.md](reference/install-new-pc.md) before changing anything.
 - **Inspecting VMware Bridged networks** (`VMnet0` Automatic vs Explicit `VMnet=0`, read-only fallback, offline VMX repair) → Read [reference/network.md](reference/network.md).
 - **Deploying multi-laptop distributed clusters** (MariaDB, Hadoop, Spark, runbooks under `docs/runbooks/`) → Read [reference/distributed-systems.md](reference/distributed-systems.md).
-- **Troubleshooting failures** (SSH ACL, `vmrest` 401/500, `secrets_acl_broad`, PCIe `vmxnet3`, `cloud-init`, cleanup) → Read [reference/pitfalls.md](reference/pitfalls.md).
+- **Troubleshooting failures** (SSH ACL, UTF-8/CP949 & `ssh`/`scp` hangs, `HostKeyAlias`, `vmrest` 401/500, `secrets_acl_broad`, PCIe `vmxnet3`, `cloud-init`, single-VM removal, cleanup) → Read [reference/pitfalls.md](reference/pitfalls.md).
 
 ## 1. CLI Contract & Error Recovery
 
@@ -66,7 +66,7 @@ When deploying any distributed system across one or more Windows laptops (e.g., 
 .\lab.cmd inventory --format ansible               # powered-on VM inventory + groups
 .\lab.cmd configure [PLAYBOOK] [options]           # run ansible-playbook via lab-controller
 .\lab.cmd down (<vm>... | --all) [--hard] [--dry-run]
-.\lab.cmd destroy --confirm=<names> [--dry-run]    # exact workload VM set (protects base & controller)
+.\lab.cmd destroy --confirm=<names> [--dry-run]    # all managed workload names, comma-separated (for 1 VM, edit vms.tfvars.json + up --allow-destroy)
 .\lab.cmd cleanup                                  # retry pending delete cleanup
 ```
 
@@ -74,6 +74,6 @@ When deploying any distributed system across one or more Windows laptops (e.g., 
 
 1. **Preview destructive commands first.** Before `up --allow-destroy`, `down --hard`, or `destroy --confirm=<names>`, run the identical command with `--dry-run`, review the output, and get user confirmation.
 2. **Secrets.** Never print, log, or commit `lab.json`, `vms.tfvars.json`, `secrets.env`/`.env`, SSH private keys, or Terraform state. Users run `.\lab.cmd account` in their own terminal; `.\lab.cmd account --lock` tightens ACLs.
-3. **Strict SSH host keys.** Never disable host key checking globally; clones pin pre-generated Ed25519 host keys in `<private_dir>\known_hosts`.
+3. **Strict SSH host keys.** Never disable host key checking globally; clones pin pre-generated Ed25519 host keys by VM name in `<private_dir>\known_hosts` (for direct guest `ssh`, expand `%USERPROFILE%` and pass `-o HostKeyAlias=<vm-name>`; see `reference/pitfalls.md`).
 4. **Preserve unrelated VMs and bases.** Never delete base VMs, `lab-controller`, or unrelated Workstation VMs unless explicitly asked.
 5. **Fresh verification.** Report steps as complete only with the actual command and output from this session.
