@@ -4,6 +4,8 @@ Use this checklist whenever deploying or operating a distributed system (MariaDB
 
 ## 1. Mandatory Pre-Flight Research (No Assumed Order)
 
+Use [Ansible and Terraform deployment](ansible-terraform.md) to turn the runbook into plays, regenerate inventory after boot, and resume services after shutdown.
+
 Before creating playbooks, booting services, or running cluster initialization:
 1. Identify the **exact software version** being installed on the Linux guest image.
 2. Check **official documentation** and **community operational guidance** for that exact version:
@@ -18,20 +20,17 @@ Before creating playbooks, booting services, or running cluster initialization:
 ## 2. Multi-Laptop Bridged LAN Topology
 
 - **One checkout per laptop = one Terraform state.** Each Windows host manages only its own `vms.tfvars.json` and local VMs.
-- **Static Bridged IPs**: Assign non-overlapping static IPs (`ip`, `gateway`, `dns`) on the shared physical LAN (`VMnet0`) across all laptops and record the complete IP table in `docs/runbooks/<system>.md`.
+- **Bridged addresses**: For DHCP, omit `ip` and build fresh inventory on each host. For static addressing, assign non-overlapping `ip`, `gateway`, and `dns` on the shared LAN and record the mapping in the runbook.
 - **Network evidence on every host**: Run `.\lab.cmd network` on each laptop and confirm `VMnet0` resolves unambiguously to the active physical NIC connected to the shared LAN.
 
 ## 3. Cross-Host Execution Pattern
 
 1. **Offline preparation on all hosts**:
-   - Run `.\lab.cmd up` (without `--all`) on every laptop so newly created clones are bootstrapped with pinned SSH host keys and static Bridged IPs and left `poweredOff` (existing VMs retain their live power state).
+   - Run `.\lab.cmd up` (without `--all`) on every laptop so newly created clones receive pinned SSH host keys and the declared network configuration and remain `poweredOff`. Existing VMs retain their live power state.
 2. **Follow the documented runbook order (`docs/runbooks/<system>.md`)**:
    - Start each role group in separate invocations (`.\lab.cmd up <vm>...`) in the runbook's verified order (VM name lists are sorted internally).
    - Wait for local readiness: `.\lab.cmd check <vm>...`
-   - From dependent laptop(s), verify remote peer readiness over the Bridged LAN before booting or configuring dependent roles:
-     ```powershell
-     .\lab.cmd check --peer 192.168.0.50:22,192.168.0.50:3306 --wait 120
-     ```
+   - From dependent hosts, run `lab.cmd check --peer <peer-ip:port> --wait <seconds>` against the relevant live guest address. Verify service readiness from the actual consumer before proceeding.
    - Configure via `.\lab.cmd configure <playbook> [options]` and run the runbook's readiness queries.
 3. **Graceful shutdown in the runbook's verified order**:
    - Stop application services cleanly first, then run separate `.\lab.cmd down <vm>...` calls in the runbook's documented shutdown order. Never use `--hard` on stateful cluster nodes without explicit user approval.
