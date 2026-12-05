@@ -65,7 +65,7 @@ With user authorization, run in an **elevated** PowerShell terminal **under the 
 
 ```powershell
 .\windows\setup.cmd Install
-# Optional flags: -AllowedRemoteAddress 192.168.0.0/24 -VmrestPath "..." -IncludeBattery -SkipPower
+# Optional flags: -AllowedRemoteAddress <management-subnet-cidr> -VmrestPath "..." -IncludeBattery -SkipPower
 ```
 
 What `Install` configures (`Remove` removes only the managed task and managed firewall rule, restoring the stock SSH rule if disabled):

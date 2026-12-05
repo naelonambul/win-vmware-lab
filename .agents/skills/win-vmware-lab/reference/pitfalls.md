@@ -34,12 +34,26 @@ Match the symptom, confirm the cause with a read-only check, then apply only the
 | `oraclelinux-8` or `oraclelinux-9` boots on DHCP instead of its configured static IP (`System labnic` unbound) | RHEL/OL `sysconfig` renderer creates `ifcfg-labnic` (`DEVICE=labnic`) when `network-config` uses `labnic`, leaving baked-in `System eth0` (DHCP) active | Use interface name `eth0` in `network-config` for `oraclelinux-*` images (`lib/cloudinit.ps1` + `lib/bootstrap-clone.ps1`) |
 | `Host key verification failed` / `REMOTE HOST IDENTIFICATION HAS CHANGED` | Address answered with a key different from the pre-generated clone key pinned in `<private_dir>\known_hosts` (e.g., IP collision on Bridged LAN) | Check `.\lab.cmd status`, static IP plan, and ARP table (`Get-NetNeighbor`). Never disable `StrictHostKeyChecking` or overwrite the pin blindly |
 | Direct guest `ssh` fails with `Identity file %USERPROFILE%\... not accessible` or `No ED25519 host key is known for <ip>` | Raw `lab.json` `private_dir` contains unexpanded `%USERPROFILE%` (or a relative path), and `known_hosts` pins Ed25519 host keys by **VM name**, not IP | Expand `private_dir` with `[Environment]::ExpandEnvironmentVariables(...)` and pass `-i <private_dir>\id_ed25519 -o HostKeyAlias=<vm-name> -o UserKnownHostsFile=<kh> -o StrictHostKeyChecking=yes` |
-| `ip_unresolved` right after `up` | Guest is still finishing boot/DHCP | Wait a few seconds or use `.\lab.cmd check --peer <static-ip>:22 --wait 90` before `.\lab.cmd check` |
+| `ip_unresolved` right after `up` | Guest is still booting or discovery has yet to confirm its DHCP address | Check that the named guest is powered on and the bridge is resolved. Retry named `lab.cmd check` within a bounded interval for transient discovery failures. Use `check --peer` only with a known current address. |
 | `vmnet0_bridge_ambiguous` warning in `.\lab.cmd network` | `VMnet0` is in `Automatic` mode (`VMnet = -1`) with multiple active adapters (VPN/virtual NICs) | Pin `VMnet0` to the physical LAN NIC in VMware Virtual Network Editor (`VMnet = 0`) and rerun `.\lab.cmd network` |
 | `config_change_requires_off` (exit 5) | Hardware edit or VM replacement attempted while VM is powered on | Run `.\lab.cmd down <vm>`, verify `poweredOff`, then rerun `.\lab.cmd up` |
 | `plan_destroy_refused` (exit 5) | Plan deletes or replaces a workload VM without `--allow-destroy` | Review `.\lab.cmd up --allow-destroy --dry-run` first and confirm with the user before applying |
 | `.\lab.cmd destroy --confirm=<single-vm>` fails with `usage_error` (`Confirmation must match the complete managed VM name set`) | `destroy` tears down the **entire** managed workload set (exact, case-sensitive comma-separated list from `.\lab.cmd destroy --dry-run`) | To remove a **single** VM: optionally run `.\lab.cmd down <vm>`, delete it from `vms.tfvars.json`, preview with `.\lab.cmd up --allow-destroy --dry-run`, verify the plan, then apply `.\lab.cmd up --allow-destroy` |
 | `destroy` or `cleanup` refuses to delete a directory | Directory lacks the `.lab-guest` bootstrap marker (may have been repurposed) | Inspect the folder manually before removing anything |
+
+## Recover a partially provisioned clone
+
+If Terraform reports a clone bootstrap failure, capture its stderr and run `lab.cmd status` before retrying. Compare the registration, VMX path, and `seed.iso` for the affected guest. A failed new clone can retain the base image's `displayName`, making the valid base appear to have duplicate registrations.
+
+Identify the real base by its prepared path. If the failure is confined to a newly created, powered-off workload VM, preserve a copy of its VMX and correct its display name. If bootstrap reports a missing VMDK, compare the VMX disk entry to the files in that clone directory. Correct the reference only when the actual disk is an independently verified match for that guest, with its descriptor and backing files intact. A failed fresh clone can have a self-contained disk with a generated suffix while the VMX still points at the original name.
+
+Run `lab.cmd up --dry-run` after the repair. Check that the plan covers the affected bootstrap and preserves the base, controller and other workloads. Retry, then confirm the guest has a seed ISO and passes strict SSH, cloud-init, and sudo checks after boot.
+
+## Check power and inventory after partial results
+
+- If `down` returns a VMware API error after requesting a graceful shutdown, inspect live power with `lab.cmd status`. A guest can finish shutting down after the API call fails. Wait for the transition and retry only for guests still on after diagnosing the failure.
+- After DHCP guests boot, inspect the inventory warnings and required groups even if `inventory` returns success. Require a current address and a successful named `check` for every required guest before `configure`. An inventory row alone does not prove readiness.
+- If `configure` returns a failure with an empty recap, run an Ansible syntax check on a complete staged bundle. Include imported playbooks, task files, templates, and local assets relative to the entry point. Empty recap can indicate a parse or startup error before any guest tasks ran.
 
 ## Distributed Systems Playbook Troubleshooting
 

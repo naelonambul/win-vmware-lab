@@ -1,6 +1,6 @@
 ---
 name: win-vmware-lab
-description: Sets up and operates one or more Windows-native headless VMware Workstation lab hosts (PowerShell 5.1 + Terraform elsudano/vmworkstation via vmrest + dedicated Linux Ansible controller VM on Bridged LAN) for single-VM or multi-laptop distributed Linux clusters (MariaDB, Hadoop, Spark, load balancers). Use when bootstrapping Windows OpenSSH and vmrest boot tasks, inspecting VMware Bridged networks, preparing Linux cloud-image bases and lab-controller, creating/booting/configuring/shutting down/destroying VMs, checking cross-host Bridged LAN peers, or writing and executing distributed-system runbooks under docs/runbooks/.
+description: Set up and operate Windows-native VMware Workstation labs over SSH using PowerShell, Terraform via vmrest, and a Linux Ansible controller. Use for host setup, bridged DHCP or static networking, VM power and inventory, and writing Ansible playbooks or runbooks for distributed data platforms from ingestion through storage, compute, catalogs, query, and recovery.
 ---
 
 # win-vmware-lab (Windows-Native VMware Workstation Lab)
@@ -15,6 +15,7 @@ Host name, Windows user, repository path, LAN subnet, and VM set differ on every
 - **Inspecting VMware Bridged networks** (`VMnet0` Automatic vs Explicit `VMnet=0`, read-only fallback, offline VMX repair) → Read [reference/network.md](reference/network.md).
 - **Deploying multi-laptop distributed clusters** (MariaDB, Hadoop, Spark, runbooks under `docs/runbooks/`) → Read [reference/distributed-systems.md](reference/distributed-systems.md).
 - **Troubleshooting failures** (SSH ACL, UTF-8/CP949 & `ssh`/`scp` hangs, `HostKeyAlias`, `vmrest` 401/500, `secrets_acl_broad`, PCIe `vmxnet3`, `cloud-init`, single-VM removal, cleanup) → Read [reference/pitfalls.md](reference/pitfalls.md).
+- **Writing Ansible for a distributed platform** → Read [Ansible and Terraform deployment](reference/ansible-terraform.md) for live inventory handoff, play ordering, shutdown, and restart. Use [Topology and explicit configuration](reference/topology.md) for host groups, service addresses, and sizing, and [Deployment and validation](reference/deployment.md) for dependencies, readiness, and recovery.
 
 ## 1. CLI Contract & Error Recovery
 
@@ -37,6 +38,7 @@ Before `setup` or **any** `up` on a host:
 2. Run `.\windows\setup.cmd Status -Json` (read-only, no elevation). Verify `sshd` (`Running`/`Automatic`), `VMware vmrest API` boot task (`S4U`, `startup_trigger: true`), `loopback_8697_reachable: true`, and AC power settings.
    - `windows\setup.cmd Install` is a host mutation requiring Administrator elevation and explicit user approval.
 3. Run `.\lab.cmd status` and require exit `0` before any lifecycle mutation.
+4. Before powering on guests, measure installed and Windows-visible RAM, current use, and available physical memory on that host. Compare available RAM with the next VM batch plus VMware and workload headroom. Follow [Windows host memory](reference/topology.md#windows-host-memory) and measure again after each batch.
 
 ## 3. Multi-Laptop Distributed Systems (Research & Runbook First)
 
@@ -47,7 +49,8 @@ When deploying any distributed system across one or more Windows laptops (e.g., 
   2. Which role boots/initializes first (master, replica/worker, journal/quorum majority, or simultaneous start) and what irreversible init guards are required.
   3. Exact full-shutdown order, restart order, and readiness queries/ports.
 - Record the verified procedure in **`docs/runbooks/<system>.md`** (using `docs/runbooks/TEMPLATE.md`) so future initial boots, restarts, and rebuilds reuse the documented runbook.
-- **One checkout per host = one Terraform state.** Assign non-overlapping Bridged LAN static IPs (`ip`, `gateway`, `dns`) in each host's `vms.tfvars.json`.
+- **One checkout per host = one Terraform state.** Omit `ip` for Bridged LAN DHCP. For static addresses, declare non-overlapping `ip`, `gateway`, and `dns` values in each host's `vms.tfvars.json`.
+- After boot, run `check` and build inventory from live guest addresses before configuring services. Refresh inventory after power cycles or lease changes.
 - Create VMs offline first (`.\lab.cmd up`), then start/stop roles in the documented order (`.\lab.cmd up <vm>...`, `.\lab.cmd down <vm>...`) and verify remote hosts' readiness across the Bridged LAN with `.\lab.cmd check --peer <ip:port>... --wait <sec>`.
 
 ## 4. Routine Command Set (PowerShell 5.1 on each Windows host)
