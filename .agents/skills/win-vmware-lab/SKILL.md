@@ -67,7 +67,7 @@ When deploying any distributed system across one or more Windows laptops (e.g., 
 .\lab.cmd check [<vm>...]                          # verify local VM SSH, cloud-init, sudo
 .\lab.cmd check --peer <ip:port>[,<ip:port>...] [--wait <sec>] # verify remote host peer ports on Bridged LAN (or repeat --peer)
 .\lab.cmd inventory --format ansible               # powered-on VM inventory + groups
-.\lab.cmd configure [PLAYBOOK] [options]           # run ansible-playbook via lab-controller
+.\lab.cmd configure [PLAYBOOK] [--context <dir>] [--] [options] # run ansible-playbook via lab-controller (--context stages parent dir excl. .git & sets lab_context_dir)
 .\lab.cmd down (<vm>... | --all) [--hard] [--dry-run]
 .\lab.cmd destroy --confirm=<names> [--dry-run]    # all managed workload names, comma-separated (for 1 VM, edit vms.tfvars.json + up --allow-destroy)
 .\lab.cmd cleanup                                  # retry pending delete cleanup

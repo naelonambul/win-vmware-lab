@@ -193,7 +193,7 @@ Windows 호스트 설정은 `windows/setup.cmd` (내부적으로 `setup.ps1` 실
 | `lab account` | X | - | 대화형 터미널에서 `vmrest` 시크릿 파일 설정/ACL 잠금 |
 | `lab setup [--image <id>] [--recreate]` | O | X | 베이스 이미지 다운로드/검증, 미부팅 베이스 VM 및 `lab-controller` 준비 |
 | `lab up [<vm>...] [--all] [--allow-destroy]` | O | O | 선언된 VM 생성·부트스트랩(기본 OFF), `--all` 또는 이름 지정 시 기동. 기존 VM 전원 유지. 삭제/교체 포함 시 `--allow-destroy` 필수 |
-| `lab configure [PLAYBOOK] [options]` | O | X | `lab-controller` VM을 통해 기동 중인 워크로드 VM에 `ansible-playbook` 실행 |
+| `lab configure [PLAYBOOK] [--context <dir>] [--] [options]` | O | X | `lab-controller` VM을 통해 기동 중인 워크로드 VM에 `ansible-playbook` 실행 (`--context` 지정 시 `.git` 제외 상위 디렉터리 스테이징 및 `lab_context_dir` 변수 전달) |
 | `lab down (<vm>... \| --all) [--hard]` | O | O | 정상 종료(OS shutdown 후 `vmrest` poweredOff 확인). `--hard`는 강제 종료 |
 | `lab destroy --confirm=<names>` | O | O | 상태 내 모든 VM을 명시적 이름 확인 후 삭제 및 디렉터리/등록 정리 |
 | `lab cleanup` | O | X | 중단·실패한 삭제 작업의 잔여물 재정리 |

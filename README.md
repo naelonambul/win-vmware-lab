@@ -225,6 +225,8 @@ Supported per-VM fields in `vms.tfvars.json`:
 
 # 5. Run Ansible playbooks via lab-controller (defaults to ansible/check-lab.yml)
 .\lab.cmd configure
+# Stage a parent repository root when a playbook references files outside its own directory:
+.\lab.cmd configure "<repo>\infra\lab\ansible\site.yml" --context "<repo>" -- --limit app
 # For distributed-system playbooks (e.g., ansible/mariadb/site.yml), declare matching groups in vms.tfvars.json per docs/runbooks/
 
 # 6. Gracefully shut down selected VMs or all managed VMs
@@ -265,7 +267,7 @@ Every `.\lab.cmd` invocation outputs a single JSON object on `stdout`:
 | `.\lab.cmd up [<vm>...] [--all] [--allow-destroy] [--dry-run]` | Yes | Yes | Clone and bootstrap declared VMs (kept `poweredOff` when no target is selected), and power on selected VMs or `--all` |
 | `.\lab.cmd check [<vm>...] [--peer <host:port>...] [--wait <seconds>]` | No | No | Verify local VM SSH, `cloud-init`, and `sudo` readiness, and/or probe remote TCP endpoints (`--peer` accepts repeated flags or comma-separated targets; `--wait` `0`–`3600` retries peer probes only, default single attempt) |
 | `.\lab.cmd inventory [--format json\|ansible]` | No | No | Output connection details and group memberships for currently running workload VMs |
-| `.\lab.cmd configure [PLAYBOOK] [options]` | Yes | No | Execute `ansible-playbook` on `lab-controller` against running workload VMs (defaults to `ansible/check-lab.yml`) |
+| `.\lab.cmd configure [PLAYBOOK] [--context <dir>] [--] [options]` | Yes | No | Execute `ansible-playbook` on `lab-controller` against running workload VMs (defaults to `ansible/check-lab.yml`). Pass `--context <dir>` (or `--context=<dir>`) after the playbook to stage an enclosing directory (excluding `.git`) and expose `lab_context_dir` on the controller |
 | `.\lab.cmd down (<vm>... \| --all) [--hard] [--dry-run]` | Yes | Yes | Gracefully shut down selected VMs (or `--all`) and verify `poweredOff` via `vmrest`; `--hard` forces power off |
 | `.\lab.cmd destroy [--confirm=<names>] [--dry-run]` | Yes | Yes | Destroy **all** managed workload VMs; `--confirm` must match the complete, case-sensitive managed VM set (run `.\lab.cmd destroy --dry-run` first to inspect it) |
 | `.\lab.cmd cleanup` | Yes | No | Retry pending VM directory and registration cleanup from an interrupted delete or destroy operation |

@@ -131,7 +131,8 @@ function ConvertTo-LabShellArgument {
 }
 
 function Invoke-LabControllerAnsible {
-    param($Config, $Controller, [object[]]$Hosts, [string]$Playbook, [string[]]$Options)
+    param($Config, $Controller, [object[]]$Hosts, [string]$Playbook, [string[]]$Options,
+        [string]$Context, [string]$ContextPlaybook)
     $remote = '.lab-run-' + [guid]::NewGuid().ToString('N')
     $ip = $Controller.ip
     $local = New-LabPrivateScratch $Config.private_dir
@@ -142,6 +143,13 @@ function Invoke-LabControllerAnsible {
         if ($mkdir.exit_code -ne 0) { Throw-LabError guest_not_ready 'Could not create the controller run directory.' 'Check controller SSH and available disk space.' }
         $created = $true
         $project = [IO.Path]::GetDirectoryName($Playbook)
+        $relativePlaybook = [IO.Path]::GetFileName($Playbook)
+        $remoteProject = "/home/lab/$remote/project"
+        if ($Context) {
+            $project = $Context
+            $relativePlaybook = $ContextPlaybook
+            $Options = @('-e', "lab_context_dir=$remoteProject") + @($Options | Where-Object { $null -ne $_ })
+        }
         $archive = Join-Path $local 'project.tar'
         $scratchName = [IO.Path]::GetFileName($local)
         $null = Invoke-LabTool (Get-LabExecutable 'tar.exe') @('-cf', $archive, '--exclude=.git', "--exclude=$scratchName", '-C', $project, '.')
@@ -161,7 +169,7 @@ function Invoke-LabControllerAnsible {
         if ($copy.exit_code -ne 0) { Throw-LabError runtime_error 'Could not transfer the Ansible run files.' 'Check controller SSH, SCP, and disk space.' }
 
         $arguments = ($Options | ForEach-Object { ConvertTo-LabShellArgument $_ }) -join ' '
-        $playbookPath = ConvertTo-LabShellArgument "/home/lab/$remote/project/$([IO.Path]::GetFileName($Playbook))"
+        $playbookPath = ConvertTo-LabShellArgument "$remoteProject/$relativePlaybook"
         $run = "set -e; cd /home/lab/$remote; chmod 600 id_ed25519 known_hosts; chmod 700 inventory.sh; " +
             'tar -xf project.tar -C project; cd project; ' +
             "ANSIBLE_HOST_KEY_CHECKING=True ANSIBLE_NOCOLOR=1 ANSIBLE_STDOUT_CALLBACK=default ANSIBLE_TIMEOUT=60 " +

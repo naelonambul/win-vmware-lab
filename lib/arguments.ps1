@@ -42,13 +42,35 @@ function Read-LabArguments {
         inventory = @{ '--format' = 'format' }
     }
     if ($Command -eq 'configure') {
+        $options.context = $null
         if ($Arguments.Count -and $Arguments[0] -notlike '-*') {
             $options.playbook = $Arguments[0]
             $options.passthrough = @($Arguments | Select-Object -Skip 1)
         } else { $options.passthrough = @($Arguments | Where-Object { $null -ne $_ }) }
-        if ($options.passthrough.Count -and $options.passthrough[0] -eq '--') {
-            $options.passthrough = @($options.passthrough | Select-Object -Skip 1)
+        $index = 0
+        while ($index -lt $options.passthrough.Count) {
+            $parts = $options.passthrough[$index] -split '=', 2
+            if ($parts[0] -eq '--') {
+                if ($parts.Count -eq 1) { $index++ }
+                break
+            }
+            if ($parts[0] -ne '--context') { break }
+            if ($null -ne $options.context) {
+                Throw-LabError usage_error 'Repeated --context option.' 'Supply one staging directory.'
+            }
+            $index++
+            $value = $null
+            if ($parts.Count -eq 2) { $value = $parts[1] }
+            elseif ($index -lt $options.passthrough.Count) {
+                $value = $options.passthrough[$index]
+                $index++
+            }
+            if ([string]::IsNullOrWhiteSpace($value) -or $value -like '-*') {
+                Throw-LabError usage_error 'A directory is required for --context.' 'Use --context <dir> or --context=<dir>.'
+            }
+            $options.context = $value
         }
+        $options.passthrough = @($options.passthrough | Select-Object -Skip $index)
         return $options
     }
     $seen = @{}

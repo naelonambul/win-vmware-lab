@@ -6,7 +6,7 @@ function Get-LabCommands {
         account = @{ description = 'Save vmrest credentials interactively or restrict the secrets file ACL.'; usage = 'lab account [--lock]'; implemented = $true; lock = $false; dry_run = $false }
         setup = @{ description = 'Prepare the Linux base image and lab-controller.'; usage = 'lab setup [--image <id>] [--recreate]'; implemented = $true; lock = $true; dry_run = $false }
         up = @{ description = 'Create declared VMs and power on the requested selection.'; usage = 'lab up [<vm>...] [--all] [--allow-destroy] [--dry-run]'; implemented = $true; lock = $true; dry_run = $true }
-        configure = @{ description = 'Run ansible-playbook through lab-controller.'; usage = 'lab configure [PLAYBOOK] [options]'; implemented = $true; lock = $true; dry_run = $false }
+        configure = @{ description = 'Run ansible-playbook through lab-controller.'; usage = 'lab configure [PLAYBOOK] [--context <dir>] [--] [options]'; implemented = $true; lock = $true; dry_run = $false }
         down = @{ description = 'Shut down selected VMs and verify power off.'; usage = 'lab down (<vm>... | --all) [--hard] [--dry-run]'; implemented = $true; lock = $true; dry_run = $true }
         destroy = @{ description = 'Destroy the confirmed VM set and clean up registrations and directories.'; usage = 'lab destroy --confirm=<names> [--dry-run]'; implemented = $true; lock = $true; dry_run = $true }
         cleanup = @{ description = 'Retry unfinished VM deletion cleanup.'; usage = 'lab cleanup'; implemented = $true; lock = $true; dry_run = $false }
@@ -16,7 +16,10 @@ function Get-LabCommands {
     $commands.account.options = @{ '--lock' = 'Restrict the ACL of the existing secrets file without prompting.' }
     $commands.setup.options = @{ '--image <id>' = 'Choose the base image.'; '--recreate' = 'Rebuild the selected base image and lab controller.' }
     $commands.up.options = @{ '--all' = 'Power on all declared VMs.'; '--allow-destroy' = 'Allow a plan containing deletion or replacement.' }
-    $commands.configure.options = @{ '[options]' = 'Options for ansible-playbook.' }
+    $commands.configure.options = @{
+        '--context <dir>' = 'Stage a directory containing the playbook, excluding .git, and set lab_context_dir on the controller. Also accepts --context=<dir>.'
+        '[options]' = 'Options for ansible-playbook. Place them after the playbook and any --context option.'
+    }
     $commands.down.options = @{ '--all' = 'Select all managed VMs.'; '--hard' = 'Force power off.' }
     $commands.destroy.options = @{ '--confirm=<names>' = 'Comma-separated names matching the complete managed VM set.' }
     $commands.inventory.options = @{ '--format json|ansible' = 'Select the inventory format.' }
